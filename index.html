@@ -411,9 +411,14 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 .tp .in:focus{border-color:var(--accent);background:var(--surface)}
 .fxlist{display:grid;gap:14px}
 .tvwarn{margin:0 0 10px}
+.live{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--good);background:var(--good-bg);border-radius:999px;padding:3px 10px;margin-top:10px}
+.live::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.live.sync::before{animation:blink 1s ease-in-out infinite}
+.live.off{color:var(--warn);background:var(--warn-bg)}
+@keyframes blink{50%{opacity:.25}}
 @media (max-width:380px){.tv-act{grid-template-columns:1fr}}
 </style>
-  <div class="lead"><h1 id="tvTitle">Trip</h1><p id="tvSub"></p></div>
+  <div class="lead"><h1 id="tvTitle">Trip</h1><p id="tvSub"></p><span class="live" id="live" hidden></span></div>
   <div class="tv-act">
     <button type="button" class="btn" id="addQuick"><span data-ic="plus" data-s="18"></span>Add expense</button>
     <button type="button" class="btn ghost" id="addReceipt"><span data-ic="camera" data-s="18"></span>Scan receipt</button>
@@ -429,6 +434,7 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
   <div class="share">
     <button type="button" class="btn" id="tCopy"><span data-ic="copy" data-s="18"></span>Copy summary</button>
     <a class="btn ghost" id="tWa" href="https://wa.me/" target="_blank" rel="noopener"><span data-ic="chat" data-s="18"></span>WhatsApp</a>
+    <button type="button" class="btn ghost" id="tLive" hidden><span data-ic="users" data-s="18"></span><span id="tLiveL">Share live link</span></button>
     <button type="button" class="btn ghost" id="tLink" hidden><span data-ic="link" data-s="18"></span>Copy link to this trip</button>
   </div>
 </section>
@@ -713,7 +719,7 @@ function hueFor(list){const h=HUES.find(x=>!list.some(p=>p.h===x));return h==nul
 function normTrip(t){
   t=t||{};
   const map={},fk=k=>map[k]||k;
-  const people=(Array.isArray(t.people)?t.people:[]).filter(p=>p&&p.id!=null).map(p=>{let id=String(p.id);if(!SAFE.test(id)){const n=nid();map[id]=n;id=n}return {id,name:String(p.name||'?').slice(0,24),h:Math.abs(Math.round(+p.h||200))%360}});
+  const people=(Array.isArray(t.people)?t.people:[]).filter(p=>p&&p.id!=null).map(p=>{let id=String(p.id);if(!SAFE.test(id)){const n=nid();map[id]=n;id=n}return {id,name:String(p.name||'?').slice(0,24),h:Math.abs(Math.round(+p.h||200))%360,u:+p.u||0}});
   const bills=(Array.isArray(t.bills)?t.bills:[]).filter(b=>b&&typeof b==='object').map(b=>{
     if(Object.keys(map).length){
       b=Object.assign({},b);
@@ -728,7 +734,9 @@ function normTrip(t){
   if(t.rates&&typeof t.rates==='object')for(const c in t.rates){if(/^[A-Z]{3}$/.test(c)){const r=t.rates[c]||{};rates[c]={rate:String(r.rate||'').slice(0,20),src:['live','manual','example'].includes(r.src)?r.src:'manual',at:+r.at||0,date:String(r.date||'').slice(0,10)}}}
   return {id:SAFE.test(String(t.id||''))?String(t.id):nid(),name:String(t.name==null?'Trip':t.name).slice(0,40),created:+t.created||Date.now(),updated:+t.updated||Date.now(),
     people,bills,current:String(t.current||''),settle:/^[A-Z]{3}$/.test(t.settle)?t.settle:'',rates,fee:String(t.fee||'').slice(0,8),
-    settled:t.settled&&typeof t.settled==='object'?t.settled:{},example:!!t.example};
+    settled:t.settled&&typeof t.settled==='object'?t.settled:{},example:!!t.example,
+    deleted:(()=>{const o={},now=Date.now();if(t.deleted&&typeof t.deleted==='object')for(const k in t.deleted){const v=+t.deleted[k];if(/^[bp]:[A-Za-z0-9_-]{1,24}$/.test(k)&&v>0&&now-v<120*864e5)o[k]=v}return o})(),
+    share:t.share&&typeof t.share==='object'&&/^[A-Za-z0-9_-]{16,48}$/.test(String(t.share.id||''))?{id:String(t.share.id),rev:Math.max(0,+t.share.rev||0),dirty:!!t.share.dirty}:null};
 }
 function tripSettle(t){return t.settle||(t.bills[0]&&t.bills[0].currency)||prefs().home||prefs().currency}
 function cachedRate(to,cur){const c=prefs().rates[to+'/'+cur];return c&&c.rate?{rate:fmtRate(c.rate),src:c.src||'live',at:c.at||0,date:c.date||''}:null}
@@ -781,13 +789,24 @@ const fresh=new Set(),openP=new Set();
 function save(touch){
   if(touch!==false){const n=Date.now();T.updated=n;if(B&&view==='bill')B.updated=n;if(T.example){T.example=false;$('#ex').hidden=true}}
   store.v=3;store.step=step;store.view=view;store.current=T.id;T.current=B?B.id:'';
+  if(touch!==false&&T.share){T.share.dirty=true;schedulePush()}
   try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}
 }
 const snapshot=()=>JSON.stringify(store);
 function restore(s){
+  const prev=T&&T.share?{id:T.id,b:new Map(T.bills.map(x=>[x.id,JSON.stringify(x)])),p:new Map(T.people.map(x=>[x.id,JSON.stringify(x)]))}:null;
   store=JSON.parse(s);store.trips=store.trips.map(normTrip);
   T=store.trips.find(t=>t.id===store.current)||store.trips[0];B=T.bills.find(b=>b.id===T.current)||null;
-  if(!B)view='trip';save(false);renderAll();
+  if(!B)view='trip';
+  if(prev&&T.id===prev.id&&T.share){
+    const now=Date.now();
+    T.bills.forEach(b=>{if(prev.b.get(b.id)!==JSON.stringify(b))b.updated=now});
+    T.people.forEach(p=>{if(prev.p.get(p.id)!==JSON.stringify(p))p.u=now});
+    prev.b.forEach((v,id)=>{if(!T.bills.some(b=>b.id===id))T.deleted['b:'+id]=now});
+    prev.p.forEach((v,id)=>{if(!T.people.some(p=>p.id===id))T.deleted['p:'+id]=now});
+    T.updated=now;T.share.dirty=true;schedulePush();
+  }
+  save(false);renderAll();
 }
 function syncAll(){
   const tp={};T.people.forEach(p=>tp[p.id]=p);
@@ -857,7 +876,7 @@ function renderTop(){
   if(document.activeElement!==i)i.value=tv?T.name:B.name;
   i.setAttribute('aria-label',tv?'Trip name':'Expense name');
   $('#ex').hidden=!T.example;
-  $('#bmeta').textContent=tv?`Trip · ${T.bills.length} expense${T.bills.length===1?'':'s'}`:`${T.name} · ${B.currency}${fxOn()?' → '+B.fx.to:''}`;
+  $('#bmeta').textContent=(tv?`Trip · ${T.bills.length} expense${T.bills.length===1?'':'s'}`:`${T.name} · ${B.currency}${fxOn()?' → '+B.fx.to:''}`)+(T.share&&apiOK?' · Live':'');
   $('#toTrip').hidden=tv;$('#markIc').hidden=!tv;$('#stepsNav').hidden=tv;
 }
 function renderNav(R){
@@ -1104,7 +1123,9 @@ function renderTrip(TR,soft){
   }
   $('#tvXfers').innerHTML=h;
   if(!soft){renderTripFx(TR);renderTripPeople()}else tripCurs().forEach(c=>{const n=$('#fxNote-'+c);if(n)n.textContent=noteFor(c)});
-  $('#tWa').href='https://wa.me/?text='+encodeURIComponent(tripSummaryText(TR));
+  $('#tWa').href='https://wa.me/?text='+encodeURIComponent(tripSummaryText(TR)+(T.share&&apiOK?`\n\nOpen the live trip: ${liveUrl(T)}`:''));
+  $('#tLive').hidden=!apiOK;$('#tLiveL').textContent=T.share?'Copy live link':'Share live link';$('#tLink').hidden=INAPP||apiOK;
+  setLive(liveState||'ok');
   if(!soft)autoRate();
 }
 function renderTripFx(TR){
@@ -1179,7 +1200,7 @@ function renderQuick(){
 }
 function addPeopleTo(list,names){
   const added=[];
-  names.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).slice(0,30).forEach(n=>{const p={id:nid(),name:n.slice(0,24),h:hueFor(T.people)};T.people.push(p);added.push(p);fresh.add(p.id)});
+  names.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).slice(0,30).forEach(n=>{const p={id:nid(),name:n.slice(0,24),h:hueFor(T.people),u:Date.now()};T.people.push(p);added.push(p);fresh.add(p.id)});
   return added;
 }
 function saveQuick(){
@@ -1202,7 +1223,7 @@ function quickClick(t){
   if(t.dataset.qd){const v=(+Q.shares[t.dataset.qd]||0)-1;if(v>0)Q.shares[t.dataset.qd]=v;else delete Q.shares[t.dataset.qd];renderQuick();return true}
   if(t.dataset.q==='even'){Q.shares={};T.people.forEach(p=>Q.shares[p.id]=1);renderQuick();return true}
   if(t.dataset.q==='save'){saveQuick();return true}
-  if(t.dataset.q==='del'){const snap=snapshot(),id=Q.id;T.bills=T.bills.filter(x=>x.id!==id);if(B&&B.id===id)B=null;Q=null;sheetDone=null;closeSheet();save();refresh(false);toast('Expense deleted',()=>restore(snap));return true}
+  if(t.dataset.q==='del'){const snap=snapshot(),id=Q.id;tomb('b:'+id);T.bills=T.bills.filter(x=>x.id!==id);if(B&&B.id===id)B=null;Q=null;sheetDone=null;closeSheet();save();refresh(false);toast('Expense deleted',()=>restore(snap));return true}
   return false;
 }
 function startTrip(same){
@@ -1212,7 +1233,7 @@ function startTrip(same){
   store.trips.unshift(nt);switchTrip(nt);
   setTimeout(()=>{const i=$('#billName');if(i){i.focus();i.select()}},400);
 }
-function switchTrip(t){T=t;store.current=t.id;B=null;view='trip';pick=null;openP.clear();save(false);renderAll();animIn($('#tv'),'inF');window.scrollTo({top:0})}
+function switchTrip(t){T=t;store.current=t.id;B=null;view='trip';pick=null;openP.clear();liveState='';save(false);renderAll();animIn($('#tv'),'inF');window.scrollTo({top:0});syncNow()}
 
 /* ---------- sheet ---------- */
 let sheetDone=null,sheetOpener=null;
@@ -1345,6 +1366,7 @@ function decodeTrip(str){
 function importHash(){
   if(INAPP)return;
   const h=location.hash;let t=null;
+  if(h.startsWith('#s=')){const id=h.slice(3);if(/^[A-Za-z0-9_-]{16,48}$/.test(id))pendingJoin=id;else setTimeout(()=>toast('That link could not be opened'),300);try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}return}
   if(!h.startsWith('#t=')&&!h.startsWith('#b='))return;
   try{t=h.startsWith('#t=')?decodeTrip(h.slice(3)):billToTrip(decodeBillObj(JSON.parse(b64d(h.slice(3)))))}
   catch(e){setTimeout(()=>toast('That link could not be opened'),300)}
@@ -1494,14 +1516,14 @@ $('#tvFx').addEventListener('input',e=>{
 });
 $('#tvFx').addEventListener('click',e=>{const b=e.target.closest('[data-live]');if(b)autoRate(true,b.dataset.live)});
 $('#addTripPerson').addEventListener('submit',e=>{e.preventDefault();const inp=$('#newTripPerson');if(!inp.value.trim()){inp.focus();return}addPeopleTo(T.people,inp.value);inp.value='';save();refresh(false);inp.focus()});
-$('#tvPeople').addEventListener('input',e=>{const id=e.target.dataset.pn;if(!id)return;const p=T.people.find(x=>x.id===id);if(!p)return;p.name=e.target.value;e.target.closest('li').querySelector('.av').textContent=ini(p.name);save();refresh(true)});
+$('#tvPeople').addEventListener('input',e=>{const id=e.target.dataset.pn;if(!id)return;const p=T.people.find(x=>x.id===id);if(!p)return;p.name=e.target.value;p.u=Date.now();e.target.closest('li').querySelector('.av').textContent=ini(p.name);save();refresh(true)});
 $('#tvPeople').addEventListener('click',e=>{
   const b=e.target.closest('[data-pdel]');if(!b)return;
   const id=b.dataset.pdel,p=T.people.find(x=>x.id===id);if(!p)return;
   const n=T.bills.filter(x=>x.people.some(q=>q.id===id)&&(x.payer===id||x.items.some(it=>(it.shares||{})[id]>0)||toMinor((x.paid||{})[id],decimals(x.currency))>0)).length;
   if(n){toast(`${p.name} is part of ${n} expense${n>1?'s':''}. Take them off ${n>1?'those':'it'} first.`);return}
   const snap=snapshot(),li=b.closest('li');
-  leave(li,()=>{T.people=T.people.filter(x=>x.id!==id);T.bills.forEach(x=>{x.people=x.people.filter(q=>q.id!==id);if(x.payer===id)x.payer=''});save();refresh(false);toast(`${p.name} removed`,()=>restore(snap))});
+  leave(li,()=>{tomb('p:'+id);T.people=T.people.filter(x=>x.id!==id);T.bills.forEach(x=>{if(x.people.some(q=>q.id===id)){x.people=x.people.filter(q=>q.id!==id);if(x.payer===id)x.payer='';x.updated=Date.now()}});save();refresh(false);toast(`${p.name} removed`,()=>restore(snap))});
 });
 $('#tCopy').addEventListener('click',async()=>{const t=tripSummaryText();if(await copyText(t))toast('Summary copied. Paste it in your group chat.');else openSheet('Copy summary',`<textarea readonly aria-label="Summary">${esc(t)}</textarea><button type="button" class="btn full" data-copyall="1">Select all</button>`)});
 async function copyTripLink(){
@@ -1510,7 +1532,7 @@ async function copyTripLink(){
   else openSheet('Copy link',`<textarea readonly aria-label="Link">${esc(url)}</textarea><button type="button" class="btn full" data-copyall="1">Select all</button>`);
 }
 $('#tLink').addEventListener('click',copyTripLink);
-$('#delBill').addEventListener('click',()=>{if(!B)return;const snap=snapshot(),nm=B.name;T.bills=T.bills.filter(x=>x!==B);B=null;view='trip';save();renderAll();animIn($('#tv'),'inB');window.scrollTo({top:0});toast(`${nm} deleted`,()=>restore(snap))});
+$('#delBill').addEventListener('click',()=>{if(!B)return;const snap=snapshot(),nm=B.name;tomb('b:'+B.id);T.bills=T.bills.filter(x=>x!==B);B=null;view='trip';save();renderAll();animIn($('#tv'),'inB');window.scrollTo({top:0});toast(`${nm} deleted`,()=>restore(snap))});
 
 $('#addItem').addEventListener('submit',e=>{
   e.preventDefault();
@@ -1677,6 +1699,112 @@ window.addEventListener('storage',e=>{
 function applyTheme(){const t=prefs().theme||'light';let d=t==='dark';try{if(t==='auto')d=matchMedia('(prefers-color-scheme: dark)').matches}catch(e){}document.documentElement.classList.toggle('dark',d)}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)}catch(e){}
 
+/* ---------- live sync ---------- */
+const API='api/trip';
+let apiOK=false,liveState='',pushT=null,syncing=false,pendingJoin=null;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function newSid(){const a=new Uint8Array(16);crypto.getRandomValues(a);let x='';a.forEach(v=>x+=String.fromCharCode(v));return btoa(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function liveUrl(t){return location.origin+location.pathname+'#s='+t.share.id}
+function tomb(key){T.deleted=T.deleted||{};T.deleted[key]=Date.now()}
+function tripPayload(t){const o=JSON.parse(JSON.stringify(t));delete o.share;delete o.current;delete o.example;(o.bills||[]).forEach(b=>{delete b.fx});return o}
+function mergeTrips(a,b){
+  const newer=(a.updated||0)>=(b.updated||0)?a:b,older=newer===a?b:a;
+  const del=Object.assign({},a.deleted||{});for(const k in (b.deleted||{}))del[k]=Math.max(del[k]||0,b.deleted[k]);
+  const pm=new Map();
+  [older,newer].forEach(t=>t.people.forEach(p=>{const c=pm.get(p.id);if(!c||(p.u||0)>=(c.u||0))pm.set(p.id,p)}));
+  const order=newer.people.map(p=>p.id).concat(older.people.map(p=>p.id)).filter((id,i,arr)=>arr.indexOf(id)===i);
+  const people=order.map(id=>pm.get(id)).filter(p=>p&&!((del['p:'+p.id]||0)>(p.u||0)));
+  const bm=new Map();
+  [a,b].forEach(t=>t.bills.forEach(x=>{const c=bm.get(x.id);if(!c||(x.updated||0)>(c.updated||0))bm.set(x.id,x)}));
+  const bills=[...bm.values()].filter(x=>!((del['b:'+x.id]||0)>=(x.updated||0))).sort((x,y)=>x.created-y.created);
+  const rates=Object.assign({},older.rates);
+  for(const c in newer.rates){const r=newer.rates[c],o=rates[c];if(!o||(r.at||0)>=(o.at||0))rates[c]=r}
+  return Object.assign({},newer,{people,bills,rates,deleted:del,updated:Math.max(a.updated||0,b.updated||0)});
+}
+function applyRemote(t,remote,rev,merge){
+  const r=normTrip(Object.assign({},remote,{id:t.id}));
+  const data=merge?mergeTrips(t,r):r;
+  const keep={id:t.id,share:t.share,current:t.current,example:false};
+  Object.keys(t).forEach(k=>{delete t[k]});Object.assign(t,data,keep);
+  t.share.rev=rev;if(merge)t.share.dirty=true;
+  if(t===T){
+    if(B){B=T.bills.find(b=>b.id===B.id)||null;if(!B&&view==='bill')view='trip'}
+    if(Q&&Q.id&&!T.bills.some(b=>b.id===Q.id)){Q=null;sheetDone=null;closeSheet()}
+    renderAll();
+  }
+  save(false);
+}
+function busyEditing(){const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||!$('#sheet').hidden}
+function schedulePush(ms){clearTimeout(pushT);pushT=setTimeout(syncNow,ms||1200)}
+function setLive(st){
+  liveState=st;const el=$('#live');if(!el)return;
+  const on=!!(T.share&&apiOK);el.hidden=!on;if(!on)return;
+  el.className='live'+(st==='sync'?' sync':st==='off'?' off':'');
+  el.textContent=st==='off'?'Offline, changes will sync later':st==='sync'?'Live, syncing':'Live, up to date';
+}
+async function syncNow(){
+  const t=T;
+  if(!apiOK||!t.share||syncing)return;
+  syncing=true;if(t.share.dirty)setLive('sync');
+  try{
+    for(let i=0;i<4;i++){
+      if(t.share.dirty){
+        const stamp=t.updated,body=JSON.stringify({baseRev:t.share.rev,trip:tripPayload(t)});
+        const r=await fetch(`${API}?id=${t.share.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body});
+        const j=await r.json().catch(()=>({}));
+        if(r.ok){t.share.rev=j.rev;if(t.updated===stamp)t.share.dirty=false;save(false);if(!t.share.dirty)break;continue}
+        if(r.status===409&&j.trip){applyRemote(t,j.trip,j.rev,true);continue}
+        throw new Error(j.error||String(r.status));
+      }else{
+        if(t===T&&busyEditing())break;
+        const r=await fetch(`${API}?id=${t.share.id}&since=${t.share.rev}`,{cache:'no-store'});
+        if(r.status===404){t.share.rev=0;t.share.dirty=true;continue}
+        const j=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(j.error||String(r.status));
+        if(!j.same&&j.trip&&j.rev>t.share.rev)applyRemote(t,j.trip,j.rev,false);
+        break;
+      }
+    }
+    if(t===T)setLive('ok');
+  }catch(e){if(t===T)setLive('off')}
+  finally{syncing=false;if(t.share&&t.share.dirty)schedulePush(1500)}
+}
+async function syncSettled(){while(syncing)await sleep(120);await syncNow()}
+async function shareLive(){
+  if(!apiOK){copyTripLink();return}
+  if(!T.share){
+    T.example=false;$('#ex').hidden=true;T.share={id:newSid(),rev:0,dirty:true};save(false);refresh(true);
+    await syncSettled();
+    if(!T.share||!T.share.rev){toast('Could not start live sharing. Check your connection and try again.');T.share=null;save(false);refresh(true);return}
+  }
+  const url=liveUrl(T);
+  if(await copyText(url))toast('Live link copied. Anyone with it can see and edit this trip.');
+  else openSheet('Live link',`<p class="sub" style="margin:0">Anyone with this link can see and edit this trip.</p><textarea readonly aria-label="Live link">${esc(url)}</textarea><button type="button" class="btn full" data-copyall="1">Select all</button>`);
+}
+async function joinShared(id){
+  const have=store.trips.find(t=>t.share&&t.share.id===id);
+  if(have){if(have!==T)switchTrip(have);else syncNow();toast('Opened the live trip');return}
+  let status=0;
+  try{
+    const r=await fetch(`${API}?id=${id}`,{cache:'no-store'});status=r.status;
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.trip)throw new Error(j.error||'');
+    const t=normTrip(Object.assign({},j.trip,{id:nid()}));t.share={id,rev:j.rev,dirty:false};t.example=false;
+    if(T.example)store.trips=store.trips.filter(x=>x!==T);
+    store.trips.unshift(t);switchTrip(t);toast('Joined the live trip. Changes sync for everyone.');
+  }catch(e){toast(status===404?'That live trip no longer exists.':'That live trip could not be opened. Check your connection and try again.')}
+}
+async function checkApi(){
+  if(INAPP||location.protocol==='file:'){apiOK=false;return false}
+  try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),6000);const r=await fetch(API+'?ping=1',{cache:'no-store',signal:c.signal});clearTimeout(tm);const j=await r.json();apiOK=!!j.ok}catch(e){apiOK=false}
+  refresh(true);return apiOK;
+}
+$('#tLive').addEventListener('click',shareLive);
+window.addEventListener('hashchange',()=>{const h=location.hash;if(!/^#[stb]=/.test(h))return;const before=T;importHash();if(pendingJoin){const id=pendingJoin;pendingJoin=null;if(apiOK)joinShared(id);else toast('Open live links on the website to join the trip.')}else if(T!==before){renderAll()}});
+setInterval(()=>{if(document.visibilityState==='visible')syncNow()},4000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow()});
+window.addEventListener('online',()=>syncNow());
+
 /* ---------- start ---------- */
 if(!INAPP){$('#shareLink').hidden=false;$('#tLink').hidden=false;$('#shareNative').hidden=!navigator.share}
 $('#sideWrap').hidden=false;
@@ -1685,6 +1813,7 @@ applyTheme();
 importHash();
 renderAll();
 autoRate();
+checkApi().then(ok=>{if(pendingJoin){const id=pendingJoin;pendingJoin=null;if(ok)joinShared(id);else toast('Open live links on the website to join the trip.')}else if(ok)syncNow()});
 </script>
 </body>
 </html>
