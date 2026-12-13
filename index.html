@@ -604,29 +604,58 @@ function compute(B){
   P.forEach((p,i)=>{p.paid=paid[i]});
   return {d,people:P,all,assigned,un,unSum,C,G,total,paidSum,payOk,transfers};
 }
+function finishCharges(o,d){
+  o=o||{};const m=x=>Math.round((+x||0)*Math.pow(10,d)),items=Array.isArray(o.items)?o.items:[];
+  const pos=items.filter(i=>+i.price>0).reduce((a,i)=>a+m(i.price),0),neg=items.filter(i=>+i.price<0).reduce((a,i)=>a-m(i.price),0);
+  const yes=v=>v===true||v==='true',num=v=>v==null||v===''||!isFinite(+v)?null:+v;
+  o.tax_inclusive=yes(o.tax_inclusive);o.service_inclusive=yes(o.service_inclusive);
+  o.service_pct=num(o.service_pct);o.tax_pct=num(o.tax_pct);
+  const sub=num(o.subtotal)>0?m(o.subtotal):pos-neg;
+  const nice=p=>{if(!isFinite(p)||p<=0||p>30)return null;const r=Math.round(p*2)/2;return Math.abs(p-r)<=0.15?r:null};
+  if(o.tax_inclusive)o.tax_pct=0;
+  if(o.service_inclusive)o.service_pct=0;
+  let svA=num(o.service_amount)>0&&!o.service_inclusive?m(o.service_amount):null;
+  if(o.service_pct==null&&svA!=null&&sub>0){const p=nice(svA/sub*100);if(p!=null)o.service_pct=p}
+  if(svA==null&&o.service_pct>0&&sub>0)svA=Math.round(sub*o.service_pct/100);
+  const txA=num(o.tax_amount)>0&&!o.tax_inclusive?m(o.tax_amount):null;
+  if(o.tax_pct==null&&txA!=null&&sub>0){
+    const a=svA?nice(txA/(sub+svA)*100):null,b=nice(txA/sub*100);
+    if(a!=null){o.tax_pct=a;o.tax_on_service=true}else if(b!=null){o.tax_pct=b;o.tax_on_service=false}
+  }
+  if(o.tax_on_service==null&&o.tax_pct>0&&svA&&txA!=null){const w=Math.round((sub+svA)*o.tax_pct/100),wo=Math.round(sub*o.tax_pct/100);o.tax_on_service=Math.abs(w-txA)<=Math.abs(wo-txA)}
+  const tot=num(o.total);
+  if(tot>0&&Math.abs(m(tot)-(pos-neg))<=Math.max(1,Math.round(.02*Math.pow(10,d)))){if(o.service_pct==null&&o.tax_pct==null)o.no_charges=true;if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}
+  return o;
+}
 function parseReceiptText(text,d){
   d=d==null?2:d;
-  const out={items:[],service_pct:null,tax_pct:null,total:null,currency:null};
+  const out={items:[],service_pct:null,tax_pct:null,total:null,subtotal:null,service_amount:null,tax_amount:null,tax_inclusive:false,service_inclusive:false,currency:null};
+  const SVC=/\bserv|\bsvc\b|s\/c|\bsrv\b|layanan/,TAX=/\bgst\b|\bvat\b|\btax|\bpb\s*1\b|\bpajak|\bppn\b/,INC=/\bincl|inclusive|included|termasuk/;
   const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|tel\b|telp|phone|npwp)/i;
   const NUM=d===0?'(\\d{1,3}(?:[.,]\\d{3})+|\\d{4,}|\\d+)(?:[.,]00)?':'(\\d{1,3}(?:,\\d{3})+[.,]\\d{2}|\\d+[.,]\\d{2})';
   const RE=new RegExp('^(.*?)[\\s:]*(-)?\\s*(?:[A-Z]{0,3}\\$|RM|Rp\\.?|IDR|€|£|¥)?\\s*(-)?'+NUM+'\\s*(-)?\\s*[A-Z*]?$','i');
   String(text||'').split(/\r?\n/).forEach(raw=>{
     const line=raw.replace(/\s+/g,' ').trim();if(!line)return;
-    const lower=line.toLowerCase();
+    const lower=line.toLowerCase(),isS=SVC.test(lower),isT=TAX.test(lower),inc=INC.test(lower);
+    if(inc&&isT)out.tax_inclusive=true;
+    if(inc&&isS)out.service_inclusive=true;
     const pm=line.match(/(\d{1,2}(?:[.,]\d+)?)\s?%/);
-    if(pm){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(/service|svc|s\/c|srv|layanan/.test(lower)&&out.service_pct==null)out.service_pct=v;else if(/gst|vat|tax|pb\s*1|pajak|ppn/.test(lower)&&out.tax_pct==null)out.tax_pct=v}}
+    if(pm&&!inc&&isS!==isT){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(isS&&out.service_pct==null)out.service_pct=v;else if(isT&&out.tax_pct==null)out.tax_pct=v}}
     const m=line.match(RE);if(!m)return;
     const name=m[1].replace(/[.\-_:*$]+$/,'').trim();
     const val=d===0?parseFloat(m[4].replace(/[.,]/g,'')):parseFloat(m[4].replace(/,(?=\d{3}\b)/g,'').replace(',','.'));
     if(!isFinite(val)||!val)return;
     if(d===0&&val<100)return;
     if(/^(grand\s*)?total\b|amount\s*due|net\s*total|total\s*due|total\s*bayar/i.test(name)){out.total=val;return}
+    if(/sub\s*-?\s*total/i.test(name)){out.subtotal=val;return}
+    if(!inc&&isS&&!isT){if(out.service_amount==null)out.service_amount=val;return}
+    if(!inc&&isT&&!isS){if(out.tax_amount==null)out.tax_amount=val;return}
     if(SKIP.test(name))return;
     if(name.replace(/[^a-z]/gi,'').length<2)return;
     const neg=!!(m[2]||m[3]||m[5])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
     out.items.push({name:name.slice(0,48),price:neg?-val:val});
   });
-  return out;
+  return finishCharges(out,d);
 }
 /* PURE END */
 
@@ -1343,12 +1372,13 @@ function shrink(file,max){
 }
 function parseJSON(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('');return JSON.parse(t.slice(a,b+1))}
 const PROMPT=`You read restaurant receipts. Look at the attached photo and return ONLY a JSON object, no other text, in this shape:
-{"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"service_pct":10,"tax_pct":9,"total":123.45}
+{"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"subtotal":100,"service_pct":10,"service_amount":10,"tax_pct":9,"tax_amount":9.9,"tax_inclusive":false,"total":119.9}
 Rules:
 - One entry per ordered line. If a line has a quantity, keep one entry, put the quantity in the name like "2x Tiger beer", and use the line total as price.
 - Do NOT include subtotal, total, service charge, GST, VAT, tax, tip, rounding, cash, card or change lines as items.
 - Discount or promotion lines: include them with a negative price.
-- service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. total: the final amount printed, or null.
+- service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. service_amount and tax_amount: the amounts printed for service charge and for tax (GST, VAT, PB1, PPN, Pajak), or null. subtotal and total: as printed, or null.
+- tax_inclusive: true only if the receipt says prices already include tax, for example "incl. GST", "GST included" or "termasuk pajak". Otherwise false.
 - Prices are plain numbers without currency symbols or thousands separators.
 - Indonesian receipts use dots for thousands (45.000 means 45000) and often show tax as PB1 or Pajak and service charge as Service or Layanan.
 - If the image is not a receipt, return {"items":[]}.`;
@@ -1368,7 +1398,7 @@ async function scan(file){
     if(s){
       const blob=await shrink(file,1600);
       const r=await s(PROMPT,{images:[blob],signal:job.ctl.signal});
-      res=parseJSON(r.text||'');
+      res=parseJSON(r.text||'');{const c=typeof res.currency==='string'&&/^[A-Z]{3}$/i.test(res.currency)?res.currency.toUpperCase():B.currency;res=finishCharges(res,decimals(c))}
     }else{
       const blob=await shrink(file,2000);
       await loadTess();if(job.cancel)return;
@@ -1382,7 +1412,7 @@ async function scan(file){
     clearInterval(stageT);
     if(!items.length){scanView(`<div class="rv"><b>No items found in that photo.</b><span>Try a sharp, straight-on shot with the whole receipt in frame, or add items by hand.</span><div class="rv-act"><button type="button" class="btn ghost sm" data-scan="close">Close</button></div></div>`,true);return}
     const n=v=>v==null||v===''||!isFinite(+v)?null:+v;
-    scanData={items,local:!!res.local,currency:typeof res.currency==='string'?res.currency.toUpperCase():null,svc:n(res.service_pct),tax:n(res.tax_pct),total:n(res.total)};
+    scanData={items,local:!!res.local,currency:typeof res.currency==='string'?res.currency.toUpperCase():null,svc:n(res.service_pct),tax:n(res.tax_pct),total:n(res.total),compound:res.tax_on_service==null?null:!!res.tax_on_service,incl:!!res.tax_inclusive,none:!!res.no_charges};
     renderReview(true);
   }catch(err){
     if(job.cancel)return;
@@ -1398,13 +1428,17 @@ function renderReview(animate){
   const on=D.items.filter(x=>x.on),pos=on.filter(x=>x.price>0),neg=on.filter(x=>x.price<0);
   const sum=pos.reduce((a,x)=>a+m(x.price),0),disc=neg.reduce((a,x)=>a-m(x.price),0),base=Math.max(0,sum-disc);
   const sv=D.svc!=null?D.svc:pct(B.svc),tx=D.tax!=null?D.tax:pct(B.tax);
-  const svA=Math.round(base*sv/100),est=base+svA+Math.round((base+(B.compound?svA:0))*tx/100);
+  const comp=D.compound!=null?D.compound:B.compound,svA=Math.round(base*sv/100),est=base+svA+Math.round((base+(comp?svA:0))*tx/100);
   const rt=D.total!=null&&D.total>0?m(D.total):null;
   const chk=rt==null?'':Math.abs(rt-est)<=Math.max(1,Math.round(.05*Math.pow(10,d)))?`<p class="ok">${ic('check',14)}Matches the receipt total of ${fmt(rt,cur)}</p>`:`<p class="warn" style="margin:0">These lines come to ${fmt(est,cur)} with charges, but the receipt says ${fmt(rt,cur)}. Check for missed or misread lines.</p>`;
-  const set=[];if(D.svc!=null)set.push(`service charge to ${D.svc}%`);if(D.tax!=null)set.push(`GST or tax to ${D.tax}%`);if(disc)set.push(`a discount of ${fmt(disc,cur)}`);
+  const set=[];let lead='';
+  if(D.incl)lead=`Tax is already included in these prices, so no tax will be added.`;
+  else if(D.none)lead='No service charge or tax on this receipt, so none will be added.';
+  if(!D.none){if(D.svc!=null&&!(D.incl&&!D.svc))set.push(`service charge to ${D.svc}%`);if(D.tax!=null&&!D.incl)set.push(`tax to ${D.tax}%${D.compound?', charged on the service charge too':''}`)}
+  if(disc)set.push(`a discount of ${fmt(disc,cur)}`);
   const html=`<div class="rv"><div class="rv-h"><b>Found ${D.items.length} line${D.items.length>1?'s':''}</b><span class="sub">${D.local?'Read on this device, so double-check the prices. ':''}Untick anything that isn't an item.</span></div>
     <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}</label><span>${fmt(m(x.price),cur)}</span></li>`).join('')}</ul>
-    ${set.length?`<span class="sub">This will also set ${set.join(', ')}.</span>`:''}${chk}
+    ${lead?`<span class="sub">${lead}</span>`:''}${set.length?`<span class="sub">This will also set ${set.join(', and ')}.</span>`:''}${chk}
     <div class="rv-act"><button type="button" class="btn" data-scan="add"${pos.length?'':' disabled'}>Add ${pos.length} item${pos.length===1?'':'s'}</button>${B.items.length?'<button type="button" class="btn ghost" data-scan="replace">Replace current items</button>':''}<button type="button" class="btn ghost" data-scan="close">Discard</button></div></div>`;
   if(animate)scanView(html);else{$('#scanArea').innerHTML=html}
 }
@@ -1427,6 +1461,7 @@ $('#scanArea').addEventListener('click',e=>{
   add.forEach(x=>fresh.add(x.id));
   if(D.svc!=null)B.svc=String(D.svc);
   if(D.tax!=null)B.tax=String(D.tax);
+  if(D.compound!=null)B.compound=D.compound;
   if(disc){const prev=act!=='replace'&&B.discType==='amt'?toMinor(B.disc,d):0;B.discType='amt';B.disc=fmtInput(prev+disc)}
   save();scanClose();refresh(false);
   toast(`Added ${add.length} item${add.length===1?'':'s'} from the receipt`,()=>restore(snap));
