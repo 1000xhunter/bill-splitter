@@ -2,7 +2,7 @@
 
 Split a trip's expenses, or a single restaurant bill by item, then see who owes whom.
 
-**Live app:** https://1000xhunter.github.io/bill-splitter/
+**Live app:** https://bill-splitter-kappa-five.vercel.app/
 
 ## What it does
 
