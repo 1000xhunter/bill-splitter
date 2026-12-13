@@ -156,8 +156,13 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 .rvl li.off span:last-child{text-decoration:line-through}
 .rvl label{overflow-wrap:anywhere;cursor:pointer}
 .rvl span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.rvp{width:118px;text-align:right;border:1px solid transparent;background:transparent;border-radius:8px;padding:5px 6px;font-weight:600;font-variant-numeric:tabular-nums}
+.rvp:hover{border-color:var(--line)}
+.rvp:focus{border-color:var(--accent);background:var(--surface);outline:none}
+.rvl li.off .rvp{text-decoration:line-through}
 .rvl input,.swrow input{accent-color:var(--accent)}
-.rvl input{width:18px;height:18px}
+.rvl input[type=checkbox]{width:18px;height:18px}
+.rvl .rvp{width:118px;height:auto}
 .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1px 6px;margin-left:4px}
 .rv-act{display:flex;flex-wrap:wrap;gap:8px}
 .ilist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
@@ -611,57 +616,93 @@ function compute(B){
   return {d,people:P,all,assigned,un,unSum,C,G,total,paidSum,payOk,transfers};
 }
 function finishCharges(o,d){
-  o=o||{};const m=x=>Math.round((+x||0)*Math.pow(10,d)),items=Array.isArray(o.items)?o.items:[];
+  o=o||{};const P=Math.pow(10,d),m=x=>Math.round((+x||0)*P),items=Array.isArray(o.items)?o.items:[];
   const pos=items.filter(i=>+i.price>0).reduce((a,i)=>a+m(i.price),0),neg=items.filter(i=>+i.price<0).reduce((a,i)=>a-m(i.price),0);
   const yes=v=>v===true||v==='true',num=v=>v==null||v===''||!isFinite(+v)?null:+v;
   o.tax_inclusive=yes(o.tax_inclusive);o.service_inclusive=yes(o.service_inclusive);
   o.service_pct=num(o.service_pct);o.tax_pct=num(o.tax_pct);
   const sub=num(o.subtotal)>0?m(o.subtotal):pos-neg;
-  const nice=p=>{if(!isFinite(p)||p<=0||p>30)return null;const r=Math.round(p*2)/2;return Math.abs(p-r)<=0.15?r:null};
+  const nice=p=>{if(!isFinite(p)||p<=0||p>40)return null;const r=Math.round(p*2)/2;return Math.abs(p-r)<=0.15?r:null};
+  const exact=(amt,base)=>{if(!(base>0)||!(amt>0))return null;const p=Math.round(amt/base*10000)/100;return p>0&&p<=40?p:null};
   if(o.tax_inclusive)o.tax_pct=0;
   if(o.service_inclusive)o.service_pct=0;
-  let svA=num(o.service_amount)>0&&!o.service_inclusive?m(o.service_amount):null;
-  if(o.service_pct==null&&svA!=null&&sub>0){const p=nice(svA/sub*100);if(p!=null)o.service_pct=p}
+  let comb=num(o.combined_amount)>0?m(o.combined_amount):null;
+  if(comb==null&&yes(o.charges_combined)&&num(o.tax_amount)>0&&!(num(o.service_amount)>0))comb=m(o.tax_amount);
+  if(comb!=null&&o.service_pct==null&&o.tax_pct==null&&!o.tax_inclusive){
+    const p=num(o.combined_pct)>0?+o.combined_pct:exact(comb,sub);
+    if(p!=null){o.service_pct=0;o.tax_pct=p;o.tax_on_service=false;o.combined=true}
+  }
+  let svA=!o.combined&&num(o.service_amount)>0&&!o.service_inclusive?m(o.service_amount):null;
+  if(o.service_pct==null&&svA!=null&&sub>0){const p=nice(svA/sub*100);o.service_pct=p!=null?p:exact(svA,sub)}
   if(svA==null&&o.service_pct>0&&sub>0)svA=Math.round(sub*o.service_pct/100);
-  const txA=num(o.tax_amount)>0&&!o.tax_inclusive?m(o.tax_amount):null;
+  const txA=!o.combined&&num(o.tax_amount)>0&&!o.tax_inclusive?m(o.tax_amount):null;
   if(o.tax_pct==null&&txA!=null&&sub>0){
     const a=svA?nice(txA/(sub+svA)*100):null,b=nice(txA/sub*100);
     if(a!=null){o.tax_pct=a;o.tax_on_service=true}else if(b!=null){o.tax_pct=b;o.tax_on_service=false}
+    else{const e=exact(txA,sub);if(e!=null){o.tax_pct=e;o.tax_on_service=false}}
   }
   if(o.tax_on_service==null&&o.tax_pct>0&&svA&&txA!=null){const w=Math.round((sub+svA)*o.tax_pct/100),wo=Math.round(sub*o.tax_pct/100);o.tax_on_service=Math.abs(w-txA)<=Math.abs(wo-txA)}
-  const tot=num(o.total);
-  if(tot>0&&Math.abs(m(tot)-(pos-neg))<=Math.max(1,Math.round(.02*Math.pow(10,d)))){if(o.service_pct==null&&o.tax_pct==null)o.no_charges=true;if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}
+  let tot=num(o.total);
+  if(tot==null&&num(o.subtotal)>0&&(comb||svA||txA))tot=(sub+(o.combined?comb:(svA||0)+(txA||0)))/P;
+  if(tot!=null)o.total=tot;
+  const tol=Math.max(1,Math.round(.02*P));
+  if(tot>0&&Math.abs(m(tot)-(pos-neg))<=tol){if(o.service_pct==null&&o.tax_pct==null)o.no_charges=true;if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}
+  if(o.service_pct==null&&o.tax_pct==null&&!o.tax_inclusive&&tot>0&&sub>0&&m(tot)>sub+tol){const p=exact(m(tot)-sub,sub);if(p!=null){o.service_pct=0;o.tax_pct=p;o.tax_on_service=false;o.combined=true;o.inferred=true}}
+  if(tot>0&&sub>0&&((o.service_pct==null)!==(o.tax_pct==null))){const sv=o.service_pct||0,tx=o.tax_pct||0,sA=Math.round(sub*sv/100),est=sub+sA+Math.round((sub+(o.tax_on_service?sA:0))*tx/100);if(Math.abs(est-m(tot))<=tol){if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}}
   return o;
 }
 function parseReceiptText(text,d){
   d=d==null?2:d;
-  const out={items:[],service_pct:null,tax_pct:null,total:null,subtotal:null,service_amount:null,tax_amount:null,tax_inclusive:false,service_inclusive:false,currency:null};
+  const out={items:[],service_pct:null,tax_pct:null,total:null,subtotal:null,service_amount:null,tax_amount:null,combined_amount:null,combined_pct:null,tax_inclusive:false,service_inclusive:false,currency:null};
   const SVC=/\bserv|\bsvc\b|s\/c|\bsrv\b|layanan/,TAX=/\bgst\b|\bvat\b|\btax|\bpb\s*1\b|\bpajak|\bppn\b/,INC=/\bincl|inclusive|included|termasuk/;
-  const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|tel\b|telp|phone|npwp)/i;
-  const NUM=d===0?'(\\d{1,3}(?:[.,]\\d{3})+|\\d{4,}|\\d+)(?:[.,]00)?':'(\\d{1,3}(?:,\\d{3})+[.,]\\d{2}|\\d+[.,]\\d{2})';
-  const RE=new RegExp('^(.*?)[\\s:]*(-)?\\s*(?:[A-Z]{0,3}\\$|RM|Rp\\.?|IDR|€|£|¥)?\\s*(-)?'+NUM+'\\s*(-)?\\s*[A-Z*]?$','i');
-  String(text||'').split(/\r?\n/).forEach(raw=>{
+  const TOT=/\b(?:sum|grand|net)?\s*total\b|amount\s*due|jumlah/i;
+  const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|printed|tel\b|telp|phone|npwp|instagram)/i;
+  const TOK=/(-\s?)?(?:IDR|RP\.?|S\$|US\$|\$|RM)?\s?(\d[\d.,]*\d|\d)(\s?-)?/gi;
+  const priceOf=raw=>{
+    let t=raw;
+    if(d===0){
+      if(/^\d{1,3}([.,]\d{3})+[.,]\d{2}$/.test(t))t=t.replace(/[.,]\d{2}$/,'');
+      if(/^\d{1,3}[.,]\d{2}$/.test(t))return Math.round(parseFloat(t.replace(',','.'))*1000);
+      if(!/^(\d{1,3}([.,]\d{3})+|\d+)$/.test(t))return null;
+      const v=parseInt(t.replace(/[.,]/g,''),10);return v>=100?v:null;
+    }
+    if(/^\d{1,3}(,\d{3})+\.\d{2}$/.test(t))return parseFloat(t.replace(/,/g,''));
+    if(/^\d{1,3}(\.\d{3})+,\d{2}$/.test(t))return parseFloat(t.replace(/\./g,'').replace(',','.'));
+    if(/^\d+[.,]\d{2}$/.test(t))return parseFloat(t.replace(',','.'));
+    return null;
+  };
+  const tots=[];let chg=Infinity;
+  String(text||'').split(/\r?\n/).forEach((raw,li)=>{
     const line=raw.replace(/\s+/g,' ').trim();if(!line)return;
     const lower=line.toLowerCase(),isS=SVC.test(lower),isT=TAX.test(lower),inc=INC.test(lower);
     if(inc&&isT)out.tax_inclusive=true;
     if(inc&&isS)out.service_inclusive=true;
     const pm=line.match(/(\d{1,2}(?:[.,]\d+)?)\s?%/);
-    if(pm&&!inc&&isS!==isT){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(isS&&out.service_pct==null)out.service_pct=v;else if(isT&&out.tax_pct==null)out.tax_pct=v}}
-    const m=line.match(RE);if(!m)return;
-    const name=m[1].replace(/[.\-_:*$]+$/,'').trim();
-    const val=d===0?parseFloat(m[4].replace(/[.,]/g,'')):parseFloat(m[4].replace(/,(?=\d{3}\b)/g,'').replace(',','.'));
-    if(!isFinite(val)||!val)return;
-    if(d===0&&val<100)return;
-    if(/^(grand\s*)?total\b|amount\s*due|net\s*total|total\s*due|total\s*bayar/i.test(name)){out.total=val;return}
+    if(pm&&!inc){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(isS&&isT){if(out.combined_pct==null)out.combined_pct=v}else if(isS&&out.service_pct==null)out.service_pct=v;else if(isT&&out.tax_pct==null)out.tax_pct=v}}
+    let last=null,mm;TOK.lastIndex=0;
+    while((mm=TOK.exec(line))){if(pm&&mm.index>=pm.index&&mm.index<pm.index+pm[0].length)continue;last={m:mm,i:mm.index}}
+    if(!last)return;
+    const val=priceOf(last.m[2]);if(val==null||!val)return;
+    const name=line.slice(0,last.i).replace(/^[^A-Za-z0-9(]+/,'').replace(/^(?:\d{1,2}\s+)?[A-Z]{1,4}\d{4,}\s+/,'').replace(/[.\-_:*$=]+$/,'').trim();
     if(/sub\s*-?\s*total/i.test(name)){out.subtotal=val;return}
-    if(!inc&&isS&&!isT){if(out.service_amount==null)out.service_amount=val;return}
-    if(!inc&&isT&&!isS){if(out.tax_amount==null)out.tax_amount=val;return}
+    if(TOT.test(name)){tots.push({v:val,i:li});return}
+    if(!inc&&isS&&isT){if(out.combined_amount==null){out.combined_amount=val;chg=Math.min(chg,li)}return}
+    if(!inc&&isS){if(out.service_amount==null){out.service_amount=val;chg=Math.min(chg,li)}return}
+    if(!inc&&isT){if(out.tax_amount==null){out.tax_amount=val;chg=Math.min(chg,li)}return}
     if(SKIP.test(name))return;
-    if(name.replace(/[^a-z]/gi,'').length<2)return;
-    const neg=!!(m[2]||m[3]||m[5])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
-    out.items.push({name:name.slice(0,48),price:neg?-val:val});
+    if(name.replace(/[^a-z]/gi,'').length<3)return;
+    const neg=!!(last.m[1]||last.m[3])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
+    const junk=/[£|\\{}<>~^@]/.test(name)||name.replace(/[^a-z]/gi,'').length/name.length<0.55;
+    out.items.push({name:name.slice(0,48),price:neg?-val:val,maybe:junk||undefined});
   });
-  return finishCharges(out,d);
+  if(tots.length){
+    if(chg<Infinity){const before=tots.filter(t=>t.i<chg),after=tots.filter(t=>t.i>chg);if(out.subtotal==null&&before.length)out.subtotal=before[before.length-1].v;if(after.length)out.total=Math.max(...after.map(t=>t.v))}
+    else out.total=Math.max(...tots.map(t=>t.v));
+  }
+  if(out.subtotal)out.items.forEach(x=>{if(x.price>out.subtotal*1.001)x.maybe=true});
+  const r=finishCharges(out,d);
+  if(r.total)r.items=r.items.filter(x=>!(x.price>0&&Math.abs(x.price-r.total)<0.005));
+  return r;
 }
 /* PURE END */
 
@@ -1394,13 +1435,15 @@ function shrink(file,max){
 }
 function parseJSON(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('');return JSON.parse(t.slice(a,b+1))}
 const PROMPT=`You read restaurant receipts. Look at the attached photo and return ONLY a JSON object, no other text, in this shape:
-{"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"subtotal":100,"service_pct":10,"service_amount":10,"tax_pct":9,"tax_amount":9.9,"tax_inclusive":false,"total":119.9}
+{"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"subtotal":100,"service_pct":10,"service_amount":10,"tax_pct":9,"tax_amount":9.9,"tax_inclusive":false,"charges_combined":false,"total":119.9}
 Rules:
 - One entry per ordered line. If a line has a quantity, keep one entry, put the quantity in the name like "2x Tiger beer", and use the line total as price.
 - Do NOT include subtotal, total, service charge, GST, VAT, tax, tip, rounding, cash, card or change lines as items.
 - Discount or promotion lines: include them with a negative price.
 - service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. service_amount and tax_amount: the amounts printed for service charge and for tax (GST, VAT, PB1, PPN, Pajak), or null. subtotal and total: as printed, or null.
 - tax_inclusive: true only if the receipt says prices already include tax, for example "incl. GST", "GST included" or "termasuk pajak". Otherwise false.
+- If service and tax are printed as one line, for example "Tax & Service", put that amount in tax_amount, leave service_amount null and set charges_combined to true.
+- total is the final amount to pay, for example "Grand Total" or "Sum Total". If a line called "Total" comes before the charges and a larger total follows, the first one is the subtotal.
 - Prices are plain numbers without currency symbols or thousands separators.
 - Indonesian receipts use dots for thousands (45.000 means 45000) and often show tax as PB1 or Pajak and service charge as Service or Layanan.
 - If the image is not a receipt, return {"items":[]}.`;
@@ -1430,11 +1473,11 @@ async function scan(file){
       res=parseReceiptText(out.data.text,decimals(B.currency));res.local=true;
     }
     if(job.cancel)return;
-    const items=(Array.isArray(res.items)?res.items:[]).map(x=>({name:String(x&&x.name||'').replace(/\s+/g,' ').trim().slice(0,48),price:Number(x&&x.price),on:true})).filter(x=>x.name&&isFinite(x.price)&&x.price!==0);
+    const items=(Array.isArray(res.items)?res.items:[]).map(x=>({name:String(x&&x.name||'').replace(/\s+/g,' ').trim().slice(0,48),price:Number(x&&x.price),on:!(x&&x.maybe)})).filter(x=>x.name&&isFinite(x.price)&&x.price!==0);
     clearInterval(stageT);
     if(!items.length){scanView(`<div class="rv"><b>No items found in that photo.</b><span>Try a sharp, straight-on shot with the whole receipt in frame, or add items by hand.</span><div class="rv-act"><button type="button" class="btn ghost sm" data-scan="close">Close</button></div></div>`,true);return}
     const n=v=>v==null||v===''||!isFinite(+v)?null:+v;
-    scanData={items,local:!!res.local,currency:typeof res.currency==='string'?res.currency.toUpperCase():null,svc:n(res.service_pct),tax:n(res.tax_pct),total:n(res.total),compound:res.tax_on_service==null?null:!!res.tax_on_service,incl:!!res.tax_inclusive,none:!!res.no_charges};
+    scanData={items,local:!!res.local,currency:typeof res.currency==='string'?res.currency.toUpperCase():null,svc:n(res.service_pct),tax:n(res.tax_pct),total:n(res.total),compound:res.tax_on_service==null?null:!!res.tax_on_service,incl:!!res.tax_inclusive,none:!!res.no_charges,combined:!!res.combined,inferred:!!res.inferred,subtotal:n(res.subtotal)};
     renderReview(true);
   }catch(err){
     if(job.cancel)return;
@@ -1452,19 +1495,25 @@ function renderReview(animate){
   const sv=D.svc!=null?D.svc:pct(B.svc),tx=D.tax!=null?D.tax:pct(B.tax);
   const comp=D.compound!=null?D.compound:B.compound,svA=Math.round(base*sv/100),est=base+svA+Math.round((base+(comp?svA:0))*tx/100);
   const rt=D.total!=null&&D.total>0?m(D.total):null;
-  const chk=rt==null?'':Math.abs(rt-est)<=Math.max(1,Math.round(.05*Math.pow(10,d)))?`<p class="ok">${ic('check',14)}Matches the receipt total of ${fmt(rt,cur)}</p>`:`<p class="warn" style="margin:0">These lines come to ${fmt(est,cur)} with charges, but the receipt says ${fmt(rt,cur)}. Check for missed or misread lines.</p>`;
+  const tol=Math.max(1,Math.round(.05*Math.pow(10,d))),st=D.subtotal!=null&&D.subtotal>0?m(D.subtotal):null;
+  const chk=st!=null&&Math.abs(st-(sum-disc))>tol?`<p class="warn" style="margin:0">The items add up to ${fmt(sum-disc,cur)}, but the receipt's subtotal is ${fmt(st,cur)}. A price may be misread. Tap a price to fix it.</p>`
+    :rt==null?'':Math.abs(rt-est)<=tol?`<p class="ok">${ic('check',14)}Matches the receipt total of ${fmt(rt,cur)}</p>`:`<p class="warn" style="margin:0">These lines come to ${fmt(est,cur)} with charges, but the receipt says ${fmt(rt,cur)}. Check for missed or misread lines. Tap a price to fix it.</p>`;
   const set=[];let lead='';
   if(D.incl)lead=`Tax is already included in these prices, so no tax will be added.`;
   else if(D.none)lead='No service charge or tax on this receipt, so none will be added.';
-  if(!D.none){if(D.svc!=null&&!(D.incl&&!D.svc))set.push(`service charge to ${D.svc}%`);if(D.tax!=null&&!D.incl)set.push(`tax to ${D.tax}%${D.compound?', charged on the service charge too':''}`)}
+  if(D.combined&&!D.incl&&!D.none)lead=`Tax and service are one combined charge of ${D.tax}% on this receipt${D.inferred?', worked out from the total':''}. It will be split in proportion to what each person had.`;
+  else if(!D.none&&D.svc===0&&D.tax>0&&!D.incl)set.push(`tax to ${D.tax}% with no separate service charge`);
+  else if(!D.none){if(D.svc!=null&&!(D.incl&&!D.svc))set.push(`service charge to ${D.svc}%`);if(D.tax!=null&&!D.incl)set.push(`tax to ${D.tax}%${D.compound?', charged on the service charge too':''}`)}
   if(disc)set.push(`a discount of ${fmt(disc,cur)}`);
   const html=`<div class="rv"><div class="rv-h"><b>Found ${D.items.length} line${D.items.length>1?'s':''}</b><span class="sub">${D.local?'Read on this device, so double-check the prices. ':''}Untick anything that isn't an item.</span></div>
-    <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}</label><span>${fmt(m(x.price),cur)}</span></li>`).join('')}</ul>
+    <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}</label><input class="rvp" data-rvp="${i}" inputmode="decimal" aria-label="Price of ${esc(x.name)}" value="${esc((x.price<0?'-':'')+fmtInput(Math.abs(m(x.price)),cur))}"></li>`).join('')}</ul>
     ${lead?`<span class="sub">${lead}</span>`:''}${set.length?`<span class="sub">This will also set ${set.join(', and ')}.</span>`:''}${chk}
     <div class="rv-act"><button type="button" class="btn" data-scan="add"${pos.length?'':' disabled'}>Add ${pos.length} item${pos.length===1?'':'s'}</button>${B.items.length?'<button type="button" class="btn ghost" data-scan="replace">Replace current items</button>':''}<button type="button" class="btn ghost" data-scan="close">Discard</button></div></div>`;
   if(animate)scanView(html);else{$('#scanArea').innerHTML=html}
 }
 $('#scanArea').addEventListener('change',e=>{
+  const pi=e.target.dataset&&e.target.dataset.rvp;
+  if(pi!=null&&scanData){const x=scanData.items[+pi],cur=scanData.currency&&/^[A-Z]{3}$/.test(scanData.currency)?scanData.currency:B.currency,d=decimals(cur),v=toMinor(e.target.value,d);if(v){x.price=(x.price<0||/^\s*-/.test(e.target.value)?-1:1)*v/Math.pow(10,d)}renderReview(false);const f=$(`#scanArea [data-rvp="${pi}"]`);return}
   const i=e.target.dataset&&e.target.dataset.rv;if(i==null||!scanData)return;
   scanData.items[+i].on=e.target.checked;renderReview(false);const c=$('#rv-'+i);c&&c.focus();
 });
