@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill Splitter</title>
+<meta name="claude:search" content="A bill splitting app for groups eating out. Scan a receipt photo or type the items, add people, tap who had each dish, and see what everyone owes with service charge, tax, tip and discounts split fairly, plus who pays whom, with amounts converted between currencies such as rupiah to Singapore dollars. Step by step mobile app layout with a receipt-style summary, saved bills and share links. Similar to SplitPal or Splitwise style restaurant bill splitters.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<style>
+:root{/* layout: sticky header with step tabs, one step panel at a time, live split beside it on wide screens, sticky total dock */
+--bg:#f1f3ee;--surface:#fff;--surface-2:#f5f7f2;--ink:#101612;--muted:#58645c;--line:#dde3da;--accent:#0b7a53;--accent-ink:#fff;--accent-soft:#e0f2e9;--warn:#8a5a00;--warn-bg:#fff2d2;--danger:#b42318;--cs:68%;--cl:86%;--cl-ink:24%;
+--display:'Bricolage Grotesque',system-ui,sans-serif;--body:'DM Sans',system-ui,sans-serif;--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c110e;--surface:#151c18;--surface-2:#1b241f;--ink:#e8efea;--muted:#98a69d;--line:#2a362f;--accent:#38c98e;--accent-ink:#04170e;--accent-soft:#163128;--warn:#f0c46a;--warn-bg:#33290f;--danger:#ff8a7a;--cs:36%;--cl:30%;--cl-ink:88%;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0c110e;--surface:#151c18;--surface-2:#1b241f;--ink:#e8efea;--muted:#98a69d;--line:#2a362f;--accent:#38c98e;--accent-ink:#04170e;--accent-soft:#163128;--warn:#f0c46a;--warn-bg:#33290f;--danger:#ff8a7a;--cs:36%;--cl:30%;--cl-ink:88%;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);-webkit-font-smoothing:antialiased;padding-bottom:110px}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:11px 18px;font-weight:600;background:var(--accent);color:var(--accent-ink);cursor:pointer;text-decoration:none;transition:transform .15s var(--ease),filter .2s,background .2s,border-color .2s}
+.btn:hover{filter:brightness(1.07)}
+.btn:active{transform:scale(.96)}
+.btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--muted);filter:none}
+.btn.soft{background:var(--accent-soft);color:var(--accent)}
+.btn.sm{padding:7px 12px;font-size:14px;border-radius:10px}
+.btn.full{width:100%}
+.btn.danger{color:var(--danger)}
+.ib{width:40px;height:40px;border-radius:12px;border:0;background:transparent;color:var(--muted);display:inline-grid;place-items:center;cursor:pointer;flex:none;transition:background .2s,color .2s,transform .15s}
+.ib:hover{background:var(--surface-2);color:var(--ink)}
+.ib:active{transform:scale(.9)}
+.ib.acc{background:var(--accent);color:var(--accent-ink)}
+.link{background:none;border:0;padding:0;color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.in{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0;width:100%;transition:border-color .2s,box-shadow .2s}
+.in:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:none}
+.money{position:relative;display:block}
+.money>span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
+.money input{padding-left:calc(14px + var(--symw,2ch));text-align:right;font-variant-numeric:tabular-nums}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px}
+.card-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
+h2{font:700 18px/1.2 var(--display);margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:14px}
+.empty{padding:18px;text-align:center;color:var(--muted);border:1.5px dashed var(--line);border-radius:14px;font-size:14px;list-style:none}
+.warn{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:14px}
+.ok{color:var(--accent);font-weight:600;font-size:14px;display:flex;gap:6px;align-items:center;margin:0}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+.av{--h:200;width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;font:600 14px/1 var(--body);background:hsl(var(--h) var(--cs) var(--cl));color:hsl(var(--h) 55% var(--cl-ink));flex:none;position:relative}
+.av.sm{width:26px;height:26px;font-size:11px;box-shadow:0 0 0 2px var(--surface)}
+.av.lg{width:46px;height:46px;font-size:18px}
+.av[data-n]::after{content:"×" attr(data-n);position:absolute;right:-6px;bottom:-4px;font-size:9px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:6px;padding:1px 3px}
+.enter{animation:rise .38s var(--ease) both}
+.pop{animation:pop .4s var(--spring) both}
+.leaving{transition:opacity .2s,transform .22s,max-height .28s var(--ease),margin .28s,padding .28s!important;opacity:0!important;transform:translateX(-16px);max-height:0!important;padding-top:0!important;padding-bottom:0!important;margin-top:-8px!important;overflow:hidden}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.98)}}
+@keyframes pop{0%{transform:scale(.3);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+@keyframes inF{from{opacity:0;transform:translateX(28px)}}
+@keyframes inB{from{opacity:0;transform:translateX(-28px)}}
+@keyframes shimmer{to{background-position:-200% 0}}
+@keyframes beam{from{transform:translateY(-40px)}to{transform:translateY(140px)}}
+</style>
+
+<header id="hdr" class="hdr">
+<style>
+.hdr{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 86%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.hgrid{max-width:1040px;margin:0 auto;padding:10px 16px}
+.bar{display:flex;align-items:center;gap:12px}
+.mark{width:38px;height:38px;border-radius:12px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none;transform:rotate(-6deg)}
+.bname{flex:1;min-width:0;display:grid}
+.bname small{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.bname input{border:0;background:transparent;font:700 19px/1.2 var(--display);padding:1px 4px;margin-left:-4px;border-radius:8px;min-width:0;width:100%;letter-spacing:-.01em}
+.bname input:hover{background:var(--surface-2)}
+.bname input:focus{outline:none;background:var(--surface);box-shadow:0 0 0 2px var(--accent)}
+.steps{margin-top:10px}
+@media (min-width:1000px){.steps{max-width:calc(100% - 364px)}}
+.track{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:4px}
+.ind{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/4);border-radius:10px;background:var(--surface);border:1px solid var(--line);box-shadow:0 1px 2px rgb(0 0 0/.06),0 6px 14px rgb(0 0 0/.06);transition:transform .45s var(--spring)}
+.st{position:relative;z-index:1;border:0;background:none;padding:8px 2px;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-weight:600;font-size:14px;transition:color .25s}
+.st[aria-current="step"]{color:var(--ink)}
+.badge{font-size:11px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--line);color:var(--ink);display:inline-grid;place-items:center;font-weight:700;transition:background .3s,color .3s}
+.badge:empty{display:none}
+.st.ok .badge{background:var(--accent);color:var(--accent-ink)}
+.st.warnb .badge{background:var(--warn-bg);color:var(--warn)}
+</style>
+<div class="hgrid">
+  <div class="bar">
+    <span class="mark" data-ic="receipt"></span>
+    <div class="bname"><small id="bmeta">Bill</small><input id="billName" aria-label="Bill name" maxlength="40" autocomplete="off"></div>
+    <button id="billsBtn" class="btn ghost sm" type="button"><span data-ic="list" data-s="18"></span>Bills</button>
+  </div>
+  <nav class="steps" aria-label="Steps">
+    <div class="track"><i class="ind" id="ind"></i>
+      <button type="button" class="st" data-step="0"><span>Items</span><span class="badge"></span></button>
+      <button type="button" class="st" data-step="1"><span>People</span><span class="badge"></span></button>
+      <button type="button" class="st" data-step="2"><span>Assign</span><span class="badge"></span></button>
+      <button type="button" class="st" data-step="3"><span>Settle</span><span class="badge"></span></button>
+    </div>
+  </nav>
+</div>
+</header>
+
+<style>
+.ex{max-width:1040px;margin:4px auto 0;padding:0 16px}
+.ex[hidden]{display:none}
+.ex-in{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:var(--accent-soft);color:var(--ink);border-radius:14px;padding:10px 14px;font-size:14px}
+.layout{max-width:1040px;margin:0 auto;padding:10px 16px 32px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:1000px){.layout{grid-template-columns:minmax(0,1fr) 340px}.side{display:block!important}}
+.panel{display:grid;gap:14px;min-width:0}
+.panel[hidden]{display:none}
+.panel.inF{animation:inF .4s var(--ease)}
+.panel.inB{animation:inB .4s var(--ease)}
+.lead{padding:10px 2px 2px}
+.lead h1{font:800 clamp(27px,6vw,36px)/1.04 var(--display);letter-spacing:-.03em;margin:0 0 6px;text-wrap:balance}
+.lead p{margin:0;color:var(--muted);max-width:52ch}
+</style>
+<div id="ex" class="ex" hidden><div class="ex-in"><span>This is an example bill. Edit it to try things out, or start your own.</span><button type="button" class="btn sm" id="startOwn">Start my own bill</button></div></div>
+
+<main class="layout">
+<div class="stage">
+
+<section class="panel" id="p0" aria-labelledby="t0">
+<style>
+.drop{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;padding:18px;border:1.5px dashed color-mix(in srgb,var(--accent) 50%,var(--line));border-radius:20px;background:linear-gradient(135deg,var(--accent-soft),transparent 75%),var(--surface);transition:border-color .2s,transform .25s var(--spring),box-shadow .2s}
+.drop.drag{border-color:var(--accent);transform:scale(1.015);box-shadow:0 10px 30px rgb(0 0 0/.08)}
+.drop-ic{width:52px;height:52px;border-radius:16px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center}
+.drop-t{display:grid;gap:2px}
+.drop-t b{font:700 17px/1.2 var(--display)}
+.drop .btn{grid-column:1/-1}
+.drop:has(#scanFile:focus-visible) .btn{outline:2px solid var(--accent);outline-offset:2px}
+@media (min-width:560px){.drop{grid-template-columns:auto minmax(0,1fr) auto}.drop .btn{grid-column:auto}}
+.scanning{display:grid;grid-template-columns:100px minmax(0,1fr);gap:16px;align-items:start}
+.thumb{position:relative;width:100px;height:134px;border-radius:12px;overflow:hidden;background:var(--surface-2);border:1px solid var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover;filter:grayscale(.35) contrast(1.05)}
+.beam{position:absolute;left:0;right:0;top:0;height:40px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--accent) 55%,transparent) 70%,var(--accent) 72%,transparent 74%);animation:beam 1.5s ease-in-out infinite alternate}
+.sk{display:grid;gap:10px}
+.sk b{font:700 17px/1.2 var(--display)}
+.skel{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--surface-2) 25%,var(--line) 50%,var(--surface-2) 75%) 0 0/200% 100%;animation:shimmer 1.2s linear infinite}
+.skel:nth-child(odd){width:82%}
+.rv{display:grid;gap:12px}
+.rv-h{display:grid;gap:2px}
+.rv-h b{font:700 17px/1.2 var(--display)}
+.rvl{list-style:none;margin:0;padding:0;display:grid;gap:2px;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:6px}
+.rvl li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 8px;border-radius:10px;transition:opacity .2s,background .2s}
+.rvl li:hover{background:var(--surface-2)}
+.rvl li.off{opacity:.45}
+.rvl li.off span:last-child{text-decoration:line-through}
+.rvl label{overflow-wrap:anywhere;cursor:pointer}
+.rvl span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.rvl input,.swrow input{accent-color:var(--accent)}
+.rvl input{width:18px;height:18px}
+.tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1px 6px;margin-left:4px}
+.rv-act{display:flex;flex-wrap:wrap;gap:8px}
+.ilist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.irow{display:grid;grid-template-columns:minmax(0,1fr) 132px 40px;gap:8px;align-items:center}
+.irow.add{margin-top:10px;padding-top:12px;border-top:1px dashed var(--line)}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.pill{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 13px;font-size:14px;font-weight:500;cursor:pointer;transition:border-color .2s,background .2s,color .2s,transform .15s}
+.pill:active{transform:scale(.95)}
+.pill[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.cgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cgrid.two{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-top:12px}
+.fld{display:grid;gap:6px;font-size:13px;color:var(--muted);font-weight:600;align-content:start}
+.pctin{position:relative;display:block}
+.pctin::after{content:"%";position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:500}
+.pctin input{padding-right:28px;text-align:right;font-variant-numeric:tabular-nums}
+.swrow{display:flex;gap:12px;align-items:center;margin-top:14px;font-size:14px;cursor:pointer}
+.sw{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:13px;background:var(--line);position:relative;cursor:pointer;transition:background .25s;flex:none;margin:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .3s var(--spring)}
+.sw:checked{background:var(--accent)}
+.sw:checked::after{transform:translateX(18px)}
+.discrow{display:flex;gap:6px}
+.discrow input{text-align:right;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;padding:3px;background:var(--surface-2);flex:none}
+.seg button{border:0;background:transparent;min-width:36px;padding:6px 8px;border-radius:9px;cursor:pointer;font-weight:600;color:var(--muted);transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.1)}
+.curbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:end;padding:14px 16px}
+.curbar .arr{padding-bottom:11px;color:var(--muted)}
+.curbar select{font-weight:600;color:var(--ink)}
+.addhint{margin:8px 2px 0;font-size:13px;color:var(--muted)}
+@media (max-width:420px){.irow{grid-template-columns:minmax(0,1fr) 122px 36px;gap:6px}.irow .money input{padding-right:8px}.cgrid.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+  <div class="lead"><h1 id="t0">What's on the bill?</h1><p>Scan the receipt or type the items in. You can change anything later.</p></div>
+  <div class="card curbar">
+    <label class="fld" for="cur">Bill currency<select class="in" id="cur"></select></label>
+    <span class="arr" data-ic="right"></span>
+    <label class="fld" for="fxTo">Pay back in<select class="in" id="fxTo"></select></label>
+  </div>
+  <div class="drop" id="drop">
+    <div class="drop-ic" data-ic="camera" data-s="26"></div>
+    <div class="drop-t"><b>Scan a receipt</b><span class="sub">Take a photo or upload one, and the items and prices fill in for you.</span></div>
+    <label class="btn" for="scanFile"><span data-ic="upload" data-s="18"></span>Choose photo</label>
+    <input id="scanFile" type="file" accept="image/*" class="vh">
+  </div>
+  <div id="scanArea" class="card" hidden aria-live="polite"></div>
+  <div class="card">
+    <div class="card-h"><h2>Items</h2><span class="sub" id="itemsMeta"></span></div>
+    <ul class="ilist" id="itemList"></ul>
+    <form id="addItem" class="irow add" autocomplete="off">
+      <input class="in" id="newName" aria-label="New item name" placeholder="Item, or item and price" maxlength="48">
+      <span class="money" id="addMoney"><span id="addSym"></span><input class="in" id="newPrice" aria-label="New item price" inputmode="decimal" placeholder="0.00"></span>
+      <button class="ib acc" type="submit" aria-label="Add item" data-ic="plus"></button>
+    </form>
+    <p class="addhint" id="addHint"></p>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Charges</h2></div>
+    <div class="presets" id="presets"></div>
+    <div class="cgrid">
+      <label class="fld" for="svc">Service<span class="pctin"><input class="in" id="svc" inputmode="decimal" placeholder="0"></span></label>
+      <label class="fld" for="tax">Tax (PB1, GST)<span class="pctin"><input class="in" id="tax" inputmode="decimal" placeholder="0"></span></label>
+      <label class="fld" for="tip">Tip<span class="pctin"><input class="in" id="tip" inputmode="decimal" placeholder="0"></span></label>
+    </div>
+    <label class="swrow" for="compound"><input type="checkbox" class="sw" id="compound"><span>Tax is charged on the service charge too</span></label>
+    <div class="cgrid two">
+      <div class="fld"><label for="disc">Discount</label><div class="discrow"><input class="in" id="disc" inputmode="decimal" placeholder="0"><div class="seg" id="discSeg" role="group" aria-label="Discount type"><button type="button" data-dt="amt">$</button><button type="button" data-dt="pct">%</button></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="p1" aria-labelledby="t1" hidden>
+<style>
+.addp{display:flex;gap:8px}
+.addp .in{flex:1}
+.mt{margin-top:18px}
+.plist2{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.prow{display:grid;grid-template-columns:auto minmax(0,1fr) 40px;gap:10px;align-items:center}
+.prow .in{border-color:transparent;background:var(--surface-2);font-weight:500}
+.prow .in:focus{border-color:var(--accent);background:var(--surface)}
+</style>
+  <div class="lead"><h1 id="t1">Who's splitting?</h1><p>Add everyone at the table. Type several names at once, separated by commas.</p></div>
+  <div class="card">
+    <form id="addPerson" class="addp" autocomplete="off">
+      <input class="in" id="newPerson" placeholder="Alex, Mei, Raj" aria-label="Add people" maxlength="200">
+      <button class="btn" type="submit"><span data-ic="plus" data-s="18"></span>Add</button>
+    </form>
+    <div class="card-h mt"><h2>At the table</h2><span class="sub" id="peopleMeta"></span></div>
+    <ul class="plist2" id="peopleList"></ul>
+  </div>
+</section>
+
+<section class="panel" id="p2" aria-labelledby="t2" hidden>
+<style>
+.stage,.pickwrap,.picker,.alist{min-width:0}
+.pickwrap{position:sticky;top:var(--hh,118px);z-index:6;background:var(--bg);padding:4px 0 10px;margin:0 -2px}
+.picker{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:none}
+.picker::-webkit-scrollbar{display:none}
+.pk{flex:none;display:grid;justify-items:center;gap:4px;width:92px;padding:10px 6px;border-radius:18px;border:1.5px solid var(--line);background:var(--surface);cursor:pointer;scroll-snap-align:start;transition:border-color .2s,background .25s,transform .2s var(--spring),box-shadow .2s}
+.pk:active{transform:scale(.94)}
+.pk[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 6px 16px rgb(0 0 0/.07);transform:translateY(-2px)}
+.pk .av.all{background:var(--ink);color:var(--bg)}
+.pk-n{font-size:13px;font-weight:600;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-a{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.aprog{display:grid;gap:6px;padding:0 2px}
+.ap-t{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.ap-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.ap-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .6s var(--ease)}
+.alist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.arow{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:6px;align-items:stretch}
+.atap{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:12px 14px;cursor:pointer;transition:border-color .2s,background .25s,transform .15s var(--ease)}
+.atap:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.atap:active{transform:scale(.985)}
+.atap[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 45%,var(--surface))}
+.arow.un .atap{box-shadow:inset 4px 0 0 var(--warn)}
+.tick{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;color:transparent;transition:background .2s,border-color .2s,color .2s}
+.atap[aria-pressed="true"] .tick{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tick.just{animation:pop .4s var(--spring)}
+.a-mid{display:grid;gap:2px;min-width:0}
+.a-name{font-weight:600;overflow-wrap:anywhere}
+.a-sub{font-size:13px;color:var(--muted)}
+.stack{display:flex;padding-left:6px;margin-top:6px}
+.stack .av{margin-left:-6px}
+.stack .av[data-n]{margin-right:10px}
+.stack .av[data-n]::after{right:-12px;bottom:auto;top:50%;transform:translateY(-50%);box-shadow:0 0 0 2px var(--surface)}
+.a-price{font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
+.adj{border:1.5px solid var(--line);border-radius:16px;background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:color .2s,border-color .2s,transform .15s}
+.adj:hover{color:var(--ink);border-color:var(--muted)}
+.adj:active{transform:scale(.92)}
+.emptycard{display:grid;gap:12px;justify-items:start}
+</style>
+  <div class="lead"><h1 id="t2">Who had what?</h1><p>Pick a person, then tap everything they had. Shared dishes split automatically.</p></div>
+  <div id="assignEmpty" class="card emptycard" hidden><span>Add people first, then tap the items each person had.</span><button type="button" class="btn soft sm" data-go="1">Add people</button></div>
+  <div id="assignMain" class="panel">
+    <div class="pickwrap"><div class="picker" id="picker" role="group" aria-label="Assign items to"></div><div id="aProg" class="aprog"></div></div>
+    <ul class="alist" id="assignList"></ul>
+  </div>
+</section>
+
+<section class="panel" id="p3" aria-labelledby="t3" hidden>
+<style>
+.rc-wrap{filter:drop-shadow(0 1px 0 var(--line)) drop-shadow(0 12px 22px rgb(0 0 0/.08));padding-bottom:8px}
+.rc{position:relative;background:var(--surface);border-radius:20px 20px 0 0;padding:20px 20px 18px}
+.rc::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:8px;background:linear-gradient(135deg,var(--surface) 25%,transparent 25%) 0 0/16px 16px repeat-x,linear-gradient(225deg,var(--surface) 25%,transparent 25%) 0 0/16px 16px repeat-x}
+.rc-top{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.rc-total{font:800 46px/1 var(--display);letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin:12px 0 2px}
+.rc dl{margin:16px 0 0;padding-top:12px;border-top:1.5px dashed var(--line);display:grid;gap:6px}
+.rc dl div{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--muted)}
+.rc dt,.rc dd{margin:0}
+.rc dd{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:500}
+.rc .warn{margin-top:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:999px;padding:4px 14px 4px 4px;background:var(--surface);cursor:pointer;font-weight:500;transition:border-color .2s,background .2s,transform .15s}
+.chip.plain{padding:4px 14px;min-height:38px}
+.chip:active{transform:scale(.95)}
+.chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.paylist{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.paylist li{display:grid;grid-template-columns:auto minmax(0,1fr) 130px;gap:10px;align-items:center;animation:rise .3s var(--ease) both}
+.payrem{font-size:14px;margin-top:10px;color:var(--muted)}
+.payrem:empty{display:none}
+.payrem.good{color:var(--accent);font-weight:600}
+.xf{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.xrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border-radius:16px;background:var(--surface-2);transition:opacity .35s,background .3s}
+.xrow.done{opacity:.55}
+.xrow.done .xamt{text-decoration:line-through}
+.xav{display:flex;align-items:center;gap:2px;color:var(--muted)}
+.xtxt{display:grid;min-width:0}
+.xtxt span:first-child{overflow-wrap:anywhere}
+.xamt{font:700 18px/1.2 var(--display);font-variant-numeric:tabular-nums}
+.xbtn{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;gap:4px;align-items:center;white-space:nowrap;transition:background .25s,color .25s,border-color .25s,transform .15s}
+.xbtn:active{transform:scale(.93)}
+.xbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.allset{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-weight:700;margin-bottom:10px;animation:pop .5s var(--spring) both}
+.plist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.pc{border:1px solid var(--line);border-radius:18px;background:var(--surface);overflow:hidden;transition:border-color .2s}
+.pc.open{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.pc-h{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto 18px;gap:12px;align-items:center;padding:12px 14px;background:none;border:0;text-align:left;cursor:pointer}
+.pc-name{font-weight:600;overflow-wrap:anywhere}
+.pc-bar{height:5px;border-radius:3px;background:var(--surface-2);margin-top:7px;overflow:hidden}
+.pc-bar i{display:block;height:100%;width:0;background:hsl(var(--h) 60% 50%);border-radius:3px;transition:width .7s var(--ease)}
+.pc-amt{font:700 19px/1 var(--display);font-variant-numeric:tabular-nums}
+.chev{color:var(--muted);transition:transform .35s var(--spring);display:grid}
+.pc.open .chev{transform:rotate(90deg)}
+.pc-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s var(--ease)}
+.pc.open .pc-body{grid-template-rows:1fr}
+.pc-body>div{overflow:hidden;min-height:0}
+.lines{list-style:none;margin:0;padding:2px 14px 14px 62px;display:grid;gap:4px;font-size:14px;color:var(--muted)}
+.lines li{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.lines li.sep{border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
+.lines li.tot{color:var(--ink);font-weight:700}
+.fxsel{width:auto;padding:7px 10px;font-weight:600}
+.fxrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fxrow .in{flex:1;min-width:110px;text-align:right;font-variant-numeric:tabular-nums}
+.fxl{font-weight:600;white-space:nowrap}
+.fxrow.fee{margin-top:12px;font-size:14px;color:var(--muted);justify-content:space-between;cursor:pointer}
+.fxrow.fee .pctin{width:120px}
+.fxnote{margin:10px 0 0}
+.rc-cv{margin-top:10px;font:700 20px/1.3 var(--display);font-variant-numeric:tabular-nums}
+.rc-cv .sub{font:400 13px/1.4 var(--body);display:block}
+.pc-amts{display:grid;justify-items:end;gap:2px}
+.pc-cv{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.xtxt .sub{font-size:12px}
+.share{display:flex;flex-wrap:wrap;gap:8px}
+.share .btn{flex:1 1 auto}
+</style>
+  <div class="lead"><h1 id="t3">Settle up</h1><p>What everyone owes, and who to pay.</p></div>
+  <div class="rc-wrap"><div class="rc" id="rcpt"></div></div>
+  <div class="card" id="fxCard"></div>
+  <div class="card"><div class="card-h"><h2>Who paid?</h2></div><div id="payBox"></div><div id="payRemain" class="payrem" aria-live="polite"></div></div>
+  <div class="card"><div class="card-h"><h2>Who pays whom</h2></div><div id="xfers"></div></div>
+  <div class="card"><div class="card-h"><h2>Each person's share</h2><span class="sub">Tap for details</span></div><ul class="plist" id="perList"></ul></div>
+  <div class="share">
+    <button type="button" class="btn" id="copySum"><span data-ic="copy" data-s="18"></span>Copy summary</button>
+    <a class="btn ghost" id="waShare" href="https://wa.me/" target="_blank" rel="noopener"><span data-ic="chat" data-s="18"></span>WhatsApp</a>
+    <button type="button" class="btn ghost" id="shareNative" hidden><span data-ic="share" data-s="18"></span>Share</button>
+    <button type="button" class="btn ghost" id="shareLink" hidden><span data-ic="link" data-s="18"></span>Copy link to this bill</button>
+  </div>
+</section>
+
+</div>
+
+<aside class="side" id="sideWrap" hidden>
+<style>
+.side{display:none;position:sticky;top:calc(var(--hh,118px) + 10px)}
+.sp-total{font:800 36px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:2px 0 14px}
+.sp{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.sp li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.sp-n{font-weight:500;overflow-wrap:anywhere}
+.sp-a{font-variant-numeric:tabular-nums;font-weight:600}
+.sp-bar{grid-column:2;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden}
+.sp-bar i{display:block;height:100%;width:0;background:hsl(var(--h) 60% 50%);transition:width .7s var(--ease)}
+.side .warn{margin:0 0 12px}
+.sp-cv{grid-column:3;font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp-tcv{display:block;color:var(--muted);margin:-8px 0 14px;font-variant-numeric:tabular-nums}
+</style>
+  <div class="card" id="side"></div>
+</aside>
+</main>
+
+<footer class="dock">
+<style>
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+.dock-in{max-width:1040px;margin:0 auto;display:flex;align-items:center;gap:10px}
+.dk-t{flex:1;min-width:0;display:grid}
+.dk-t small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-t strong{font:800 23px/1.1 var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#back{transition:opacity .25s,transform .25s var(--ease)}
+#back.gone{opacity:0;transform:translateX(8px);pointer-events:none;visibility:hidden}
+</style>
+  <div class="dock-in">
+    <div class="dk-t"><small id="dkSub">Bill total</small><strong id="dkTotal" data-tw="dock" data-v="0"></strong></div>
+    <button type="button" class="ib" id="back" aria-label="Previous step" data-ic="left"></button>
+    <button type="button" class="btn" id="next"></button>
+  </div>
+</footer>
+
+<div id="sheet" class="sheet" hidden>
+<style>
+.sheet{position:fixed;inset:0;z-index:50}
+.sheet[hidden]{display:none}
+.scrim{position:absolute;inset:0;background:rgb(6 10 8/.45);opacity:0;transition:opacity .3s}
+.sheet.open .scrim{opacity:1}
+.sh{position:absolute;left:0;right:0;bottom:0;max-height:88vh;display:flex;flex-direction:column;background:var(--surface);border-radius:24px 24px 0 0;box-shadow:0 -10px 40px rgb(0 0 0/.18);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,.9,.25,1)}
+.sheet.open .sh{transform:none}
+.sh::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:10px auto 0}
+@media (min-width:700px){.sh{left:50%;right:auto;bottom:auto;top:50%;width:min(500px,calc(100% - 32px));border-radius:24px;transform:translate(-50%,-46%) scale(.97);opacity:0;transition:transform .32s var(--spring),opacity .25s}.sheet.open .sh{transform:translate(-50%,-50%);opacity:1}.sh::before{display:none}}
+.sh-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 12px 4px 20px}
+.sh-top h2{font-size:20px}
+.sh-body{overflow:auto;padding:8px 20px 22px;display:grid;gap:14px}
+.sh-f{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px}
+.sh-h{display:grid;gap:2px}
+.shl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.shl li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 10px;border-radius:14px;border:1.5px solid var(--line);transition:border-color .2s,background .2s}
+.shl li.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 50%,var(--surface))}
+.shn{display:grid;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.shn .sub{font-weight:400;font-variant-numeric:tabular-nums}
+.stepper{display:flex;align-items:center;gap:4px;background:var(--surface-2);border-radius:12px;padding:3px}
+.stepper button{width:34px;height:34px;border:0;border-radius:9px;background:var(--surface);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 2px rgb(0 0 0/.08);transition:transform .12s}
+.stepper button:active{transform:scale(.88)}
+.stepper button:disabled{opacity:.35;cursor:default}
+.stepper output{min-width:22px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.sh-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grow{flex:1}
+.bl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.bl li{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;gap:8px;align-items:center;border:1.5px solid var(--line);border-radius:16px;padding:4px 4px 4px 0;transition:border-color .2s}
+.bl li.cur{border-color:var(--accent)}
+.bl-open{display:grid;gap:2px;text-align:left;background:none;border:0;padding:8px 14px;cursor:pointer;min-width:0}
+.bl-open b{overflow-wrap:anywhere}
+.bl-t{font-weight:700;font-variant-numeric:tabular-nums}
+.bl-act{display:flex;flex-wrap:wrap;gap:8px}
+.sh textarea{width:100%;min-height:180px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);padding:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+@media (max-width:420px){.sh-f{grid-template-columns:minmax(0,1fr) 110px}}
+</style>
+  <div class="scrim" data-close></div>
+  <div class="sh" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+    <div class="sh-top"><h2 id="shTitle"></h2><button type="button" class="ib" id="shX" data-close aria-label="Close" data-ic="x"></button></div>
+    <div class="sh-body" id="shBody"></div>
+  </div>
+</div>
+
+<style>
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:14px;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:11px 12px 11px 16px;border-radius:14px;box-shadow:0 10px 30px rgb(0 0 0/.25);font-size:14px;font-weight:500;transform:translate(-50%,24px) scale(.96);opacity:0;pointer-events:none;transition:transform .35s var(--spring),opacity .25s}
+.toast.show{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+.toast:empty{display:none}
+.toast button{background:none;border:0;color:var(--accent-soft);font-weight:700;cursor:pointer;padding:4px 6px;border-radius:8px}
+</style>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* PURE START */
+const HUES=[12,205,150,280,40,330,95,180,250,60,120,300];
+const DEC={IDR:0,VND:0,KRW:0,JPY:0,CLP:0,ISK:0,HUF:0,TWD:0};
+function decimals(c){if(c in DEC)return DEC[c];try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).resolvedOptions().maximumFractionDigits}catch(e){return 2}}
+function toMinor(str,d){
+  let s=String(str==null?'':str).trim().toLowerCase().replace(/\s+/g,'');
+  let mult=1;const m=s.match(/(k|rb|ribu|jt|juta)$/);
+  if(m){mult=(m[1]==='jt'||m[1]==='juta')?1e6:1e3;s=s.slice(0,-m[1].length)}
+  s=s.replace(/[^\d.,]/g,'');if(!s)return 0;
+  if(d===0&&mult===1)s=s.replace(/[.,](?=\d{3}(?:[.,]|$))/g,'').replace(',','.');
+  else if(s.indexOf('.')<0&&/,\d{1,2}$/.test(s))s=s.replace(',','.');
+  else s=s.replace(/,/g,'');
+  const v=parseFloat(s)*mult;
+  return isFinite(v)&&v>0?Math.round(v*Math.pow(10,d)):0;
+}
+function pct(v){const n=parseFloat(String(v==null?'':v).replace(',','.'));return isFinite(n)&&n>0?Math.min(n,1000):0}
+function alloc(total,w,rot){
+  rot=rot||0;
+  const n=w.length,W=w.reduce((a,b)=>a+b,0);
+  if(!W||!total) return w.map(()=>0);
+  const ex=w.map(x=>total*x/W),fl=ex.map(Math.floor);
+  const rem=total-fl.reduce((a,b)=>a+b,0);
+  const order=ex.map((e,i)=>[e-fl[i],((i-rot)%n+n)%n,i]).filter(o=>w[o[2]]>0).sort((a,b)=>(b[0]-a[0])||(a[1]-b[1]));
+  for(let k=0;k<rem&&k<order.length;k++) fl[order[k][2]]++;
+  return fl;
+}
+function charges(sum,B,d){
+  const disc=B.discType==='pct'?Math.round(sum*Math.min(100,pct(B.disc))/100):Math.min(sum,toMinor(B.disc,d));
+  const base=sum-disc;
+  const svc=Math.round(base*pct(B.svc)/100);
+  const tax=Math.round((base+(B.compound?svc:0))*pct(B.tax)/100);
+  const tip=Math.round(base*pct(B.tip)/100);
+  return {disc,base,svc,tax,tip,total:base+svc+tax+tip};
+}
+function compute(B){
+  const d=decimals(B.currency);
+  const ids=B.people.map(p=>p.id);
+  const P=B.people.map(p=>({id:p.id,name:p.name,h:p.h,lines:[],sub:0}));
+  let assigned=0,all=0,unSum=0;const un=[];
+  B.items.forEach((it,k)=>{
+    const price=toMinor(it.price,d); if(!price) return;
+    all+=price;
+    const w=ids.map(id=>Math.max(0,+((it.shares||{})[id])||0));
+    const W=w.reduce((a,b)=>a+b,0);
+    if(!W){un.push({id:it.id,name:it.name||'Untitled item',price});unSum+=price;return}
+    const a=alloc(price,w,k);
+    a.forEach((amt,i)=>{if(w[i]>0){P[i].lines.push({name:it.name||'Untitled item',amount:amt,w:w[i],W});P[i].sub+=amt}});
+    assigned+=price;
+  });
+  const C=charges(assigned,B,d),G=charges(all,B,d);
+  const dA=alloc(C.disc,P.map(p=>p.sub));
+  const net=P.map((p,i)=>p.sub-dA[i]);
+  const sA=alloc(C.svc,net),tA=alloc(C.tax,net),pA=alloc(C.tip,net);
+  P.forEach((p,i)=>{p.disc=dA[i];p.svc=sA[i];p.tax=tA[i];p.tip=pA[i];p.total=net[i]+sA[i]+tA[i]+pA[i]});
+  const total=C.total;
+  const paid=P.map(()=>0);let payOk=false;
+  if(B.multi){P.forEach((p,i)=>{paid[i]=toMinor((B.paid||{})[p.id],d)});payOk=total>0&&paid.reduce((a,b)=>a+b,0)===total}
+  else{const i=ids.indexOf(B.payer);if(i>=0){paid[i]=total;payOk=total>0}}
+  const paidSum=paid.reduce((a,b)=>a+b,0);
+  const transfers=[];
+  if(payOk){
+    const cr=[],db=[];
+    P.forEach((p,i)=>{const v=paid[i]-p.total;if(v>0)cr.push({i,v});else if(v<0)db.push({i,v:-v})});
+    cr.sort((a,b)=>b.v-a.v);db.sort((a,b)=>b.v-a.v);
+    let x=0,y=0;
+    while(x<db.length&&y<cr.length){
+      const m=Math.min(db[x].v,cr[y].v);
+      if(m>0) transfers.push({from:P[db[x].i].id,to:P[cr[y].i].id,amount:m});
+      db[x].v-=m;cr[y].v-=m;if(!db[x].v)x++;if(!cr[y].v)y++;
+    }
+  }
+  P.forEach((p,i)=>{p.paid=paid[i]});
+  return {d,people:P,all,assigned,un,unSum,C,G,total,paidSum,payOk,transfers};
+}
+function parseReceiptText(text,d){
+  d=d==null?2:d;
+  const out={items:[],service_pct:null,tax_pct:null,total:null,currency:null};
+  const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|tel\b|telp|phone|npwp)/i;
+  const NUM=d===0?'(\\d{1,3}(?:[.,]\\d{3})+|\\d{4,}|\\d+)(?:[.,]00)?':'(\\d{1,3}(?:,\\d{3})+[.,]\\d{2}|\\d+[.,]\\d{2})';
+  const RE=new RegExp('^(.*?)[\\s:]*(-)?\\s*(?:[A-Z]{0,3}\\$|RM|Rp\\.?|IDR|€|£|¥)?\\s*(-)?'+NUM+'\\s*(-)?\\s*[A-Z*]?$','i');
+  String(text||'').split(/\r?\n/).forEach(raw=>{
+    const line=raw.replace(/\s+/g,' ').trim();if(!line)return;
+    const lower=line.toLowerCase();
+    const pm=line.match(/(\d{1,2}(?:[.,]\d+)?)\s?%/);
+    if(pm){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(/service|svc|s\/c|srv|layanan/.test(lower)&&out.service_pct==null)out.service_pct=v;else if(/gst|vat|tax|pb\s*1|pajak|ppn/.test(lower)&&out.tax_pct==null)out.tax_pct=v}}
+    const m=line.match(RE);if(!m)return;
+    const name=m[1].replace(/[.\-_:*$]+$/,'').trim();
+    const val=d===0?parseFloat(m[4].replace(/[.,]/g,'')):parseFloat(m[4].replace(/,(?=\d{3}\b)/g,'').replace(',','.'));
+    if(!isFinite(val)||!val)return;
+    if(d===0&&val<100)return;
+    if(/^(grand\s*)?total\b|amount\s*due|net\s*total|total\s*due|total\s*bayar/i.test(name)){out.total=val;return}
+    if(SKIP.test(name))return;
+    if(name.replace(/[^a-z]/gi,'').length<2)return;
+    const neg=!!(m[2]||m[3]||m[5])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
+    out.items.push({name:name.slice(0,48),price:neg?-val:val});
+  });
+  return out;
+}
+/* PURE END */
+
+const $=(s,r)=>(r||document).querySelector(s),$$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reduced=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
+const nid=()=>Math.random().toString(36).slice(2,10);
+const ini=n=>(String(n||'').trim()[0]||'?').toUpperCase();
+const KEY='billsplitter.v2',OLD='billsplitter.v1';
+const CURRENCIES=['IDR','SGD','USD','MYR','THB','EUR','GBP','AUD','JPY','KRW','HKD','INR','PHP','VND','CNY','TWD','NZD','CAD'];
+const INAPP=!!(window.claude&&typeof window.claude.use==='function');
+const ICONS={
+plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
+trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+left:'<path d="M15 18l-6-6 6-6"/>',right:'<path d="M9 6l6 6-6 6"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+camera:'<path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.3l1.7-2.5h7l1.7 2.5h2.3A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+share:'<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+link:'<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
+list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+upload:'<path d="M12 15V4M7 9l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/>'};
+const ic=(n,s)=>`<svg width="${s||20}" height="${s||20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]||''}</svg>`;
+$$('[data-ic]').forEach(el=>{el.insertAdjacentHTML('afterbegin',ic(el.dataset.ic,+el.dataset.s||20))});
+
+/* ---------- data ---------- */
+function today(){return new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short'})}
+const SAFE=/^[A-Za-z0-9_-]{1,24}$/;
+function norm(b){
+  b=b||{};
+  const remap={},fk=k=>remap[k]||k;
+  const people=(Array.isArray(b.people)?b.people:[]).filter(p=>p&&p.id!=null).map(p=>{let id=String(p.id);if(!SAFE.test(id)){const n=nid();remap[id]=n;id=n}return {id,name:String(p.name||'?').slice(0,24),h:Math.abs(Math.round(+p.h||200))%360}});
+  const shares=sh=>{const o={};if(sh&&typeof sh==='object')for(const k in sh){const v=Math.round(+sh[k]);if(v>0)o[fk(String(k))]=Math.min(99,v)}return o};
+  const paid={};if(b.paid&&typeof b.paid==='object')for(const k in b.paid)paid[fk(String(k))]=String(b.paid[k]==null?'':b.paid[k]).slice(0,20);
+  const fx=Object.assign({to:'',rate:'',fee:'',src:'',at:0,date:''},b.fx&&typeof b.fx==='object'?b.fx:{});
+  fx.to=/^[A-Z]{3}$/.test(fx.to)?fx.to:'';fx.rate=String(fx.rate||'').slice(0,20);fx.fee=String(fx.fee||'').slice(0,8);fx.src=String(fx.src||'');fx.date=String(fx.date||'').slice(0,10);fx.at=+fx.at||0;
+  return Object.assign({id:nid(),name:'Bill',created:Date.now(),updated:Date.now(),svc:'',tax:'',tip:'',compound:true,disc:'',example:false},b,{
+    id:SAFE.test(String(b.id||''))?String(b.id):nid(),name:String(b.name==null?'Bill':b.name).slice(0,40),
+    currency:/^[A-Z]{3}$/.test(b.currency)?b.currency:'IDR',discType:b.discType==='pct'?'pct':'amt',
+    svc:String(b.svc==null?'':b.svc).slice(0,8),tax:String(b.tax==null?'':b.tax).slice(0,8),tip:String(b.tip==null?'':b.tip).slice(0,8),disc:String(b.disc==null?'':b.disc).slice(0,20),
+    people,payer:fk(String(b.payer||'')),multi:!!b.multi,paid,fx,
+    items:(Array.isArray(b.items)?b.items:[]).filter(Boolean).map(it=>({id:SAFE.test(String(it.id||''))?String(it.id):nid(),name:String(it.name||'').slice(0,48),price:String(it.price==null?'':it.price).slice(0,20),shares:shares(it.shares)})),
+    settled:b.settled&&typeof b.settled==='object'?b.settled:{}});
+}
+const PRESETS={IDR:[['Service 5% + PB1 10%','5','10',true],['Service 10% + PB1 10%','10','10',true],['PB1 10% only','0','10',false],['No charges','0','0',false]],SGD:[['SG restaurant: 10% + GST','10','9',true],['GST only','0','9',false],['No charges','0','0',false]]};
+const presetsFor=c=>PRESETS[c]||[['No charges','0','0',false]];
+function defaultCharges(c){const p=presetsFor(c)[0];return {svc:p[1],tax:p[2],compound:p[3]}}
+function prefs(){const p=store.prefs=store.prefs||{};if(!p.currency)p.currency='IDR';if(p.home==null)p.home='SGD';p.charges=p.charges||{};p.rates=p.rates||{};return p}
+function rememberCharges(){prefs().charges[B.currency]={svc:B.svc,tax:B.tax,compound:!!B.compound}}
+function parseRate(s,big){if(big===undefined)big=typeof B!=='undefined'&&B&&decimals(B.currency)===0;s=String(s==null?'':s).replace(/\s/g,'');if(big&&/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');else if(/^\d+,\d{1,2}$/.test(s))s=s.replace(',','.');else s=s.replace(/,/g,'');const v=parseFloat(s);return isFinite(v)&&v>0?v:0}
+function fmtRate(r){r=+r;if(!(r>0))return '';return r>=100?r.toLocaleString('en',{maximumFractionDigits:2}):r>=1?r.toLocaleString('en',{maximumFractionDigits:4}):String(+r.toPrecision(5))}
+function fxFor(cur,to){const fx={to:to&&to!==cur?to:'',rate:'',fee:prefs().fee||'',src:'',at:0,date:''};if(fx.to){const c=prefs().rates[fx.to+'/'+cur];if(c&&c.rate){fx.rate=fmtRate(c.rate);fx.src=c.src||'live';fx.at=c.at||0;fx.date=c.date||''}}return fx}
+function blank(){const P=prefs(),cur=P.currency,ch=P.charges[cur]||defaultCharges(cur),t=Date.now();const b=norm({name:'Bill, '+today(),created:t,updated:t,currency:cur,svc:String(ch.svc),tax:String(ch.tax),tip:'',compound:!!ch.compound});b.fx=fxFor(cur,P.home);return b}
+function sampleBill(){
+  const ps=[['Alex',12],['Mei',205],['Raj',150],['Sofia',280]].map(([n,h])=>({id:nid(),name:n,h}));
+  const [a,m,r,s]=ps.map(p=>p.id),all=()=>({[a]:1,[m]:1,[r]:1,[s]:1});
+  const it=(name,price,shares)=>({id:nid(),name,price,shares});
+  return norm({name:'Example dinner, Ubud',example:true,currency:'IDR',svc:'5',tax:'10',tip:'',compound:true,payer:a,people:ps,
+    fx:{to:'SGD',rate:'13,900',fee:'',src:'example',at:0,date:''},items:[
+    it('Crispy duck','185,000',{[a]:1}),it('2x Nasi campur','130,000',{[m]:1,[s]:1}),it('Sate lilit platter','95,000',all()),
+    it('Gado-gado','65,000',{[r]:1}),it('4x Bintang large','220,000',{[a]:2,[r]:1,[m]:1}),it('2x Young coconut','70,000',{[m]:1,[s]:1}),it('Pisang goreng','45,000',all())]});
+}
+function fromV1(o){
+  const b=norm({name:'Bill, '+today()});
+  Object.assign(b,{currency:o.currency||'SGD',people:o.people||[],svc:String(o.svc||''),tax:String(o.tax||''),tip:String(o.tip||''),compound:!!o.compound,payer:o.payer||'',example:!!o.example});
+  b.items=(o.items||[]).map(it=>({id:it.id||nid(),name:it.name||'',price:it.price||'',shares:Object.fromEntries((it.who||[]).map(id=>[id,1]))}));
+  return norm(b);
+}
+function loadStore(){
+  try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.bills)&&s.bills.length){s.bills=s.bills.map(b=>{if(b&&b.example){const n=sampleBill();if(b.id===s.current)s.current=n.id;return n}return norm(b)});if(!s.bills.some(b=>b.id===s.current))s.current=s.bills[0].id;return s}}catch(e){}
+  try{const o=JSON.parse(localStorage.getItem(OLD)||'null');if(o&&Array.isArray(o.people)&&Array.isArray(o.items)){const b=fromV1(o);return {v:2,current:b.id,bills:[b],step:0}}}catch(e){}
+  const b=sampleBill();return {v:2,current:b.id,bills:[b],step:0};
+}
+let store=loadStore(),B=store.bills.find(b=>b.id===store.current)||store.bills[0];
+prefs();
+let step=Math.max(0,Math.min(3,+store.step||0)),pick=null,popKey='';
+const fresh=new Set(),openP=new Set();
+function save(touch){
+  if(touch!==false){B.updated=Date.now();if(B.example){B.example=false;$('#ex').hidden=true}}
+  store.step=step;
+  try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}
+}
+const snapshot=()=>JSON.stringify(store);
+function restore(s){store=JSON.parse(s);store.bills=store.bills.map(norm);B=store.bills.find(b=>b.id===store.current)||store.bills[0];save(false);renderAll()}
+
+/* ---------- formatting and motion ---------- */
+const DOLLAR={SGD:'S$',USD:'US$',AUD:'A$',HKD:'HK$',NZD:'NZ$',CAD:'C$',TWD:'NT$'};
+function fmt(minor,cur){
+  cur=cur||B.currency;const d=decimals(cur),v=minor/Math.pow(10,d);
+  if(DOLLAR[cur])return (v<0?'-':'')+DOLLAR[cur]+Math.abs(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});
+  try{return v.toLocaleString('en',{style:'currency',currency:cur,currencyDisplay:'narrowSymbol',minimumFractionDigits:d,maximumFractionDigits:d})}
+  catch(e){try{return v.toLocaleString('en',{style:'currency',currency:cur})}catch(e2){return v.toFixed(d)}}
+}
+function sym(){if(DOLLAR[B.currency])return DOLLAR[B.currency];try{return new Intl.NumberFormat('en',{style:'currency',currency:B.currency,currencyDisplay:'narrowSymbol'}).formatToParts(0).find(p=>p.type==='currency').value}catch(e){return B.currency}}
+function fmtInput(minor,cur){const d=decimals(cur||B.currency);return (minor/Math.pow(10,d)).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d})}
+const fxOn=()=>!!(B.fx&&B.fx.to&&B.fx.to!==B.currency);
+const fxRate=()=>fxOn()?parseRate(B.fx.rate):0;
+function cv(minor){const r=fxRate();if(!r)return null;return Math.round(minor/Math.pow(10,decimals(B.currency))/r*(1+pct(B.fx.fee)/100)*Math.pow(10,decimals(B.fx.to)))}
+const fmtT=m=>fmt(m,B.fx.to);
+const cvSpan=(m,cls)=>{const c=cv(m);return c==null?'':`<span class="${cls}">≈ ${fmtT(c)}</span>`};
+const rateLabel=()=>`1 ${B.fx.to} = ${fmtRate(fxRate())} ${B.currency}${pct(B.fx.fee)?`, plus ${pct(B.fx.fee)}% fee`:''}`;
+function rcConv(m){const c=cv(m);return c==null?'':`<div class="rc-cv">≈ ${fmtT(c)}<span class="sub">at ${esc(rateLabel())}</span></div>`}
+function xAmt(m){const c=cv(m);return c==null?`<span class="xamt">${fmt(m)}</span>`:`<span class="xamt">${fmtT(c)}</span><span class="sub">${fmt(m)}</span>`}
+const fmtDate=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
+function curOpts(val,withSame){const list=!val||CURRENCIES.includes(val)?CURRENCIES:[val].concat(CURRENCIES);return (withSame?'<option value="">Same as bill</option>':'')+list.map(c=>`<option value="${c}">${c}</option>`).join('')}
+const last={},raf={};
+function tweens(){
+  $$('[data-tw]').forEach(el=>{
+    const k=el.dataset.tw,v=+el.dataset.v||0,p=(k in last)?last[k]:v;last[k]=v;
+    cancelAnimationFrame(raf[k]);
+    if(p===v||reduced()){el.textContent=fmt(v);return}
+    const t0=performance.now(),dur=560;
+    const f=t=>{const q=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-q,3);el.textContent=fmt(Math.round(p+(v-p)*e));if(q<1)raf[k]=requestAnimationFrame(f)};
+    el.textContent=fmt(p);raf[k]=requestAnimationFrame(f);
+  });
+  $$('[data-bar]').forEach(el=>{
+    const k='bar:'+el.dataset.bar,v=+el.dataset.w||0,p=(k in last)?last[k]:v;last[k]=v;
+    if(p===v||reduced()){el.style.width=v+'%';return}
+    el.style.width=p+'%';requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.width=v+'%'}));
+  });
+}
+function leave(el,fn){
+  if(!el||reduced()){fn();return}
+  let done=false;const f=()=>{if(!done){done=true;fn()}};
+  el.style.maxHeight=el.offsetHeight+'px';void el.offsetHeight;el.classList.add('leaving');
+  el.addEventListener('transitionend',e=>{if(e.propertyName==='max-height')f()});setTimeout(f,400);
+}
+let toastT;
+function toast(msg,undo){
+  const t=$('#toast');
+  t.innerHTML=`<span>${esc(msg)}</span>${undo?'<button type="button">Undo</button>':''}`;
+  t.classList.remove('show');void t.offsetWidth;t.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),undo?5500:2400);
+  if(undo)t.querySelector('button').onclick=()=>{t.classList.remove('show');undo()};
+}
+const pmap=()=>{const o={};B.people.forEach(p=>o[p.id]=p);return o};
+const wsum=it=>B.people.reduce((a,p)=>a+Math.max(0,+((it.shares||{})[p.id])||0),0);
+const avatar=(p,cls,extra)=>`<span class="av${cls?' '+cls:''}" style="--h:${p.h}"${extra||''}>${esc(ini(p.name))}</span>`;
+
+/* ---------- rendering ---------- */
+function renderTop(){const i=$('#billName');if(document.activeElement!==i)i.value=B.name;$('#ex').hidden=!B.example;$('#bmeta').textContent=`Bill · ${B.currency}${fxOn()?' → '+B.fx.to:''}`}
+function renderNav(R){
+  const priced=B.items.filter(it=>toMinor(it.price,R.d)>0).length;
+  const keys=R.transfers.map(t=>`${t.from}>${t.to}:${t.amount}`);
+  const settled=keys.length&&keys.every(k=>B.settled[k]);
+  const badges=[B.items.length||'',B.people.length||'',priced?(R.un.length?R.un.length+' left':ic('check',12)):'',settled?ic('check',12):''];
+  $$('.st').forEach((b,i)=>{
+    b.setAttribute('aria-current',i===step?'step':'false');
+    b.querySelector('.badge').innerHTML=badges[i];
+    b.classList.toggle('ok',(i===2&&priced&&!R.un.length)||(i===3&&!!settled));
+    b.classList.toggle('warnb',i===2&&R.un.length>0);
+  });
+  $('#ind').style.transform=`translateX(${step*100}%)`;
+}
+function renderDock(R){
+  $('#dkTotal').dataset.v=R.G.total;
+  const gc=cv(R.G.total);$('#dkSub').textContent=gc!=null?`Bill total · ≈ ${fmtT(gc)}`:`Bill total · ${B.items.length} item${B.items.length===1?'':'s'} · ${B.people.length} ${B.people.length===1?'person':'people'}`;
+  $('#back').classList.toggle('gone',step===0);
+  $('#next').innerHTML=step<3?`${['Next: People','Next: Assign','Next: Settle up'][step]}${ic('right',18)}`:`${ic('copy',18)}Copy summary`;
+}
+function renderSide(R){
+  const pc=R.total;
+  $('#side').innerHTML=`<div class="card-h"><h2>Live split</h2><span class="sub">${B.people.length} ${B.people.length===1?'person':'people'}</span></div>
+  <div class="sp-total" data-tw="side" data-v="${R.G.total}"></div>${cvSpan(R.G.total,'sp-tcv')}
+  ${R.un.length?`<p class="warn">${R.un.length} item${R.un.length>1?'s':''} not assigned yet</p>`:''}
+  <ul class="sp">${R.people.map(p=>`<li>${avatar(p,'sm')}<span class="sp-n">${esc(p.name)}</span><span class="sp-a" data-tw="sd:${p.id}" data-v="${p.total}"></span><span class="sp-bar"><i style="--h:${p.h}" data-bar="sd:${p.id}" data-w="${pc?Math.round(p.total/pc*100):0}"></i></span>${cvSpan(p.total,'sp-cv')}</li>`).join('')||'<li class="sub">Add people to see each share.</li>'}</ul>`;
+}
+function renderItems(){
+  const s=sym(),sw=(s.length+1)+'ch',d=decimals(B.currency);
+  $('#itemList').innerHTML=B.items.map(it=>`<li class="irow${fresh.has(it.id)?' enter':''}" data-id="${it.id}">
+    <input class="in iname" id="in-${it.id}" aria-label="Item name" placeholder="Item name" maxlength="48" value="${esc(it.name)}">
+    <span class="money" style="--symw:${sw}"><span>${esc(s)}</span><input class="in iprice" id="ip-${it.id}" aria-label="Price of ${esc(it.name||'item')}" inputmode="decimal" placeholder="${d?'0.00':'0'}" value="${esc(it.price)}"></span>
+    <button type="button" class="ib" data-del aria-label="Remove ${esc(it.name||'item')}">${ic('trash',18)}</button></li>`).join('')
+    ||'<li class="empty">No items yet. Scan a receipt above, or add the first item below.</li>';
+  $('#addSym').textContent=s;$('#addMoney').style.setProperty('--symw',sw);$('#newPrice').placeholder=d?'0.00':'0';
+  $('#addHint').textContent=B.currency==='IDR'?'Tip: type “Nasi goreng 45k” to add the name and price in one go. 1.2jt works too.':`Tip: type “Chilli crab ${d?'88.50':'880'}” to add the name and price in one go.`;
+}
+function renderItemsMeta(R){$('#itemsMeta').innerHTML=B.items.length?`${B.items.length} item${B.items.length>1?'s':''} · <span data-tw="isum" data-v="${R.all}"></span>`:''}
+function renderPresets(){
+  const ps=presetsFor(B.currency);
+  $('#presets').innerHTML=ps.map((p,i)=>{const on=pct(B.svc)===+p[1]&&pct(B.tax)===+p[2]&&(!(+p[1]&&+p[2])||!!B.compound===p[3])&&(+p[1]||+p[2]||!pct(B.tip));return `<button type="button" class="pill" data-pi="${i}" aria-pressed="${on}">${esc(p[0])}</button>`}).join('');
+}
+function renderCharges(){
+  const set=(id,v)=>{const el=$('#'+id);if(document.activeElement!==el)el.value=v==null?'':v};
+  set('svc',B.svc);set('tax',B.tax);set('tip',B.tip);set('disc',B.disc);
+  $('#compound').checked=!!B.compound;
+  $$('#discSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dt===B.discType)));
+  $('#discSeg [data-dt="amt"]').textContent=sym();
+  renderPresets();
+}
+function renderCurBar(){const a=$('#cur'),b=$('#fxTo');a.innerHTML=curOpts(B.currency);a.value=B.currency;b.innerHTML=curOpts(B.fx.to,true);b.value=fxOn()?B.fx.to:''}
+function fxNoteText(){
+  const fx=B.fx,r=parseRate(fx.rate);
+  if(!r)return `Enter how much 1 ${fx.to} is in ${B.currency}.${INAPP?'':' Or tap Live rate.'}`;
+  if(fx.src==='live')return `Mid-market rate${fx.date?' from '+fmtDate(fx.date):''}. Cards and banks usually charge 1 to 3% more, so add a fee if you want to cover that.`;
+  if(fx.src==='example')return `Example rate. Type today's rate from your bank or card app${INAPP?'':', or tap Live rate'}.`;
+  return 'Using the rate you entered.';
+}
+function renderFx(){
+  const on=fxOn(),fx=B.fx;
+  $('#fxCard').innerHTML=`<div class="card-h"><h2>Pay back in</h2><select class="in fxsel" id="fxTo2" aria-label="Currency to pay back in">${curOpts(fx.to,true)}</select></div>`+
+  (on?`<div class="fxrow"><span class="fxl">1 ${esc(fx.to)} =</span><input class="in" id="fxRate" inputmode="decimal" placeholder="Rate" value="${esc(fx.rate)}" aria-label="${esc(B.currency)} for 1 ${esc(fx.to)}"><span class="fxl">${esc(B.currency)}</span>${INAPP?'':`<button type="button" class="btn ghost sm" id="fxLive">${ic('refresh',16)}Live rate</button>`}</div>
+  <label class="fxrow fee" for="fxFee"><span>Card or bank fee, optional</span><span class="pctin"><input class="in" id="fxFee" inputmode="decimal" placeholder="0" value="${esc(fx.fee)}"></span></label>
+  <p class="sub fxnote" id="fxNote">${esc(fxNoteText())}</p>`
+  :`<p class="sub" style="margin:0">Amounts stay in ${esc(B.currency)}. Pick a currency to convert what everyone owes.</p>`);
+  $('#fxTo2').value=on?fx.to:'';
+}
+function renderPeople(){
+  $('#peopleList').innerHTML=B.people.map(p=>`<li class="prow${fresh.has(p.id)?' enter':''}" data-id="${p.id}">${avatar(p)}<input class="in pname" id="pn-${p.id}" aria-label="Name" maxlength="24" value="${esc(p.name)}"><button type="button" class="ib" data-del aria-label="Remove ${esc(p.name)}">${ic('x',18)}</button></li>`).join('')
+    ||'<li class="empty">Nobody yet. Add the first person above.</li>';
+  $('#peopleMeta').textContent=B.people.length?`${B.people.length} ${B.people.length===1?'person':'people'}`:'';
+}
+function renderAssign(R){
+  const has=B.people.length>0;
+  $('#assignEmpty').hidden=has;$('#assignMain').hidden=!has;
+  if(!has)return;
+  if(pick!=='*'&&!B.people.some(p=>p.id===pick))pick=B.people[0].id;
+  const tot={};R.people.forEach(p=>tot[p.id]=p.total);
+  const pk=$('#picker'),sl=pk.scrollLeft;
+  pk.innerHTML=`<button type="button" class="pk" data-pk="*" aria-pressed="${pick==='*'}"><span class="av lg all">${ic('users',20)}</span><span class="pk-n">Everyone</span><span class="pk-a">shared</span></button>`+
+    B.people.map(p=>`<button type="button" class="pk" data-pk="${p.id}" aria-pressed="${pick===p.id}" title="${esc(p.name)}">${avatar(p,'lg')}<span class="pk-n">${esc(p.name)}</span><span class="pk-a" data-tw="pk:${p.id}" data-v="${tot[p.id]||0}"></span></button>`).join('');
+  pk.scrollLeft=sl;
+  const d=R.d,priced=B.items.filter(it=>toMinor(it.price,d)>0),done=priced.filter(it=>wsum(it)>0).length;
+  $('#aProg').innerHTML=`<div class="ap-t"><span>${done} of ${priced.length} items assigned</span>${R.un.length?'<button type="button" class="link" data-bulk>Split the rest with everyone</button>':''}</div><div class="ap-bar"><i data-bar="assign" data-w="${priced.length?Math.round(done/priced.length*100):0}"></i></div>`;
+  const pm=pmap();
+  $('#assignList').innerHTML=B.items.map(it=>{
+    const price=toMinor(it.price,d),sh=it.shares||{},ids=B.people.filter(p=>sh[p.id]>0).map(p=>p.id);
+    const on=pick==='*'?B.people.every(p=>sh[p.id]>0):sh[pick]>0;
+    const uneven=ids.some(id=>sh[id]!==sh[ids[0]]);
+    const sub=!ids.length?'Tap to assign':uneven?'Custom split':ids.length===1?'Just one person':`Split ${ids.length} ways`;
+    const stack=ids.map(id=>avatar(pm[id],'sm'+(popKey===it.id+':'+id||popKey===it.id+':*'?' pop':''),(sh[id]>1?` data-n="${sh[id]}"`:'')+` title="${esc(pm[id].name)}"`)).join('');
+    return `<li class="arow${ids.length?'':' un'}" data-id="${it.id}"><button type="button" class="atap" data-tap aria-pressed="${on}"><span class="tick${popKey.indexOf(it.id+':')===0?' just':''}">${ic('check',14)}</span><span class="a-mid"><span class="a-name">${esc(it.name||'Untitled item')}</span><span class="a-sub">${sub}</span>${ids.length?`<span class="stack">${stack}</span>`:''}</span><span class="a-price">${price?fmt(price):'<span class="sub">No price</span>'}</span></button><button type="button" class="adj" data-adj aria-label="Adjust split for ${esc(it.name||'item')}">${ic('sliders',18)}</button></li>`;
+  }).join('')||'<li class="empty">No items yet. <button type="button" class="link" data-go="0">Add items</button></li>';
+  popKey='';
+}
+function renderReceipt(R){
+  const G=R.G,rows=[['Items',R.all]];
+  if(G.disc)rows.push([B.discType==='pct'?`Discount ${pct(B.disc)}%`:'Discount',-G.disc]);
+  if(G.svc)rows.push([`Service charge ${pct(B.svc)}%`,G.svc]);
+  if(G.tax)rows.push([`Tax ${pct(B.tax)}%`,G.tax]);
+  if(G.tip)rows.push([`Tip ${pct(B.tip)}%`,G.tip]);
+  const date=new Date(B.created).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  $('#rcpt').innerHTML=`<div class="rc-top"><span>${esc(B.name)}</span><span>${date}</span></div>
+    <div class="rc-total" data-tw="rc" data-v="${G.total}"></div><span class="sub">Bill total, ${B.currency}</span>${rcConv(G.total)}
+    <dl>${rows.map(r=>`<div><dt>${esc(r[0])}</dt><dd>${fmt(r[1])}</dd></div>`).join('')}</dl>
+    ${R.un.length?`<div class="warn">${fmt(R.unSum)} of items aren't assigned yet (${esc(R.un.map(u=>u.name).join(', '))}), so shares add up to ${fmt(R.total)}. <button type="button" class="link" data-go="2">Assign them</button></div>`:''}`;
+}
+function renderPay(){
+  const s=sym(),sw=(s.length+1)+'ch';
+  if(!B.people.length){$('#payBox').innerHTML='<p class="sub" style="margin:0">Add people to choose who paid.</p>';return}
+  $('#payBox').innerHTML=`<div class="chips">${B.people.map(p=>`<button type="button" class="chip" data-payer="${p.id}" aria-pressed="${!B.multi&&B.payer===p.id}">${avatar(p,'sm')}${esc(p.name)}</button>`).join('')}<button type="button" class="chip plain" data-payer="*" aria-pressed="${!!B.multi}">Several people paid</button></div>`+
+    (B.multi?`<ul class="paylist">${B.people.map(p=>`<li>${avatar(p,'sm')}<label for="pay-${p.id}">${esc(p.name)}</label><span class="money" style="--symw:${sw}"><span>${esc(s)}</span><input class="in" id="pay-${p.id}" data-pay="${p.id}" inputmode="decimal" placeholder="${decimals(B.currency)?'0.00':'0'}" value="${esc((B.paid||{})[p.id]||'')}"></span></li>`).join('')}</ul>`:'');
+}
+function renderPayRemain(R){
+  const el=$('#payRemain');el.classList.remove('good');
+  if(!B.multi||!B.people.length){el.textContent='';return}
+  const diff=R.total-R.paidSum;
+  if(diff===0){el.textContent='Payments match the bill.';el.classList.add('good')}
+  else el.textContent=diff>0?`${fmt(diff)} still to cover out of ${fmt(R.total)}.`:`${fmt(-diff)} more than the bill of ${fmt(R.total)}.`;
+}
+function renderXfers(R){
+  const pm=pmap();let h;
+  if(!B.people.length)h='<p class="sub" style="margin:0">Add people to see who owes whom.</p>';
+  else if(!R.payOk)h=`<p class="sub" style="margin:0">${B.multi?'Enter what each person paid. Transfers appear once payments match the bill.':'Choose who paid above to see who owes whom.'}</p>`;
+  else if(!R.transfers.length)h='<p class="sub" style="margin:0">Nothing to settle. Everyone has paid their share.</p>';
+  else{
+    const keys=R.transfers.map(t=>`${t.from}>${t.to}:${t.amount}`),all=keys.every(k=>B.settled[k]);
+    h=(all?`<div class="allset">${ic('check',18)}All settled up</div>`:'')+`<ul class="xf">${R.transfers.map((t,i)=>{
+      const f=pm[t.from],to=pm[t.to],dn=!!B.settled[keys[i]];
+      return `<li class="xrow${dn?' done':''}"><span class="xav">${avatar(f,'sm')}${ic('right',14)}${avatar(to,'sm')}</span><span class="xtxt"><span><b>${esc(f.name)}</b> pays <b>${esc(to.name)}</b></span>${xAmt(t.amount)}</span><button type="button" class="xbtn" data-settle="${esc(keys[i])}" aria-pressed="${dn}">${dn?ic('check',14)+'Paid':'Mark paid'}</button></li>`}).join('')}</ul>`;
+  }
+  $('#xfers').innerHTML=h;
+}
+function renderPersons(R){
+  const tot=R.total;
+  $('#perList').innerHTML=R.people.map(p=>{
+    let det=p.lines.map(l=>`<li><span>${esc(l.name)}${l.W>1?` (${l.w}/${l.W})`:''}</span><span>${fmt(l.amount)}</span></li>`).join('');
+    const ex=[];if(p.disc)ex.push(['Discount',-p.disc]);if(p.svc)ex.push(['Service charge',p.svc]);if(p.tax)ex.push(['Tax',p.tax]);if(p.tip)ex.push(['Tip',p.tip]);
+    det+=ex.map((x,i)=>`<li${i===0?' class="sep"':''}><span>${x[0]}</span><span>${fmt(x[1])}</span></li>`).join('');
+    det+=`<li class="sep tot"><span>Total</span><span>${fmt(p.total)}</span></li>`;
+    {const c=cv(p.total);if(c!=null)det+=`<li class="tot"><span>In ${esc(B.fx.to)}</span><span>${fmtT(c)}</span></li>`}
+    const op=openP.has(p.id);
+    return `<li class="pc${op?' open':''}" data-id="${p.id}"><button type="button" class="pc-h" aria-expanded="${op}">${avatar(p)}<span><span class="pc-name">${esc(p.name)}</span><span class="pc-bar"><i style="--h:${p.h}" data-bar="st:${p.id}" data-w="${tot?Math.round(p.total/tot*100):0}"></i></span></span><span class="pc-amts"><span class="pc-amt" data-tw="st:${p.id}" data-v="${p.total}"></span>${cvSpan(p.total,'pc-cv')}</span><span class="chev">${ic('right',18)}</span></button><div class="pc-body"><div><ul class="lines">${p.lines.length?det:'<li><span>No items assigned yet</span><span></span></li>'}</ul></div></div></li>`;
+  }).join('')||'<li class="empty">Add people to see each share.</li>';
+}
+function renderSettle(R,soft){
+  if(!soft){renderPay();renderFx()}else{const n=$('#fxNote');if(n)n.textContent=fxNoteText()}
+  renderPayRemain(R);renderReceipt(R);renderXfers(R);renderPersons(R);
+  $('#waShare').href='https://wa.me/?text='+encodeURIComponent(summaryText());
+  if(!soft)autoRate();
+}
+function refresh(soft){
+  const R=compute(B);
+  renderTop();renderNav(R);renderDock(R);renderSide(R);
+  if(step===0){if(!soft){renderItems();renderCharges();renderCurBar()}else renderPresets();renderItemsMeta(R)}
+  else if(step===1){if(!soft)renderPeople()}
+  else if(step===2)renderAssign(R);
+  else renderSettle(R,soft);
+  tweens();fresh.clear();
+  return R;
+}
+function renderAll(){
+  renderTop();
+  $$('.panel[id^="p"]').forEach((p,i)=>{p.hidden=i!==step});
+  refresh(false);
+}
+function go(n){
+  n=Math.max(0,Math.min(3,n));if(n===step)return;
+  const panels=[$('#p0'),$('#p1'),$('#p2'),$('#p3')],dir=n>step?'inF':'inB';
+  panels[step].hidden=true;step=n;save(false);
+  const p=panels[n];p.hidden=false;p.classList.remove('inF','inB');void p.offsetWidth;p.classList.add(dir);
+  refresh(false);
+  window.scrollTo({top:0,behavior:reduced()?'auto':'smooth'});
+}
+$$('.panel[id^="p"]').forEach(p=>p.addEventListener('animationend',e=>{if(e.target===p)p.classList.remove('inF','inB')}));
+
+/* ---------- sheet ---------- */
+let sheetDone=null,sheetOpener=null;
+function openSheet(title,html,onClose){
+  const w=$('#sheet');$('#shTitle').textContent=title;$('#shBody').innerHTML=html;
+  sheetOpener=document.activeElement;sheetDone=onClose||null;
+  w.hidden=false;document.body.style.overflow='hidden';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>w.classList.add('open')));
+  setTimeout(()=>$('#shX').focus({preventScroll:true}),40);
+}
+function closeSheet(){
+  const w=$('#sheet');if(w.hidden)return;
+  w.classList.remove('open');document.body.style.overflow='';
+  const end=()=>{if(!w.classList.contains('open')){w.hidden=true;$('#shBody').innerHTML=''}};
+  if(reduced())end();else setTimeout(end,330);
+  const f=sheetDone;sheetDone=null;if(f)f();
+  if(sheetOpener&&document.contains(sheetOpener))sheetOpener.focus({preventScroll:true});
+}
+$('#sheet').addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').hidden)closeSheet()});
+
+let shItem=null;
+function openItem(id){
+  const it=B.items.find(x=>x.id===id);if(!it)return;shItem=id;
+  const s=sym();
+  openSheet('Split this item',`<div class="sh-f"><label class="fld" for="shName">Item<input class="in" id="shName" maxlength="48" value="${esc(it.name)}"></label><label class="fld" for="shPrice">Price<span class="money" style="--symw:${s.length+1}ch"><span>${esc(s)}</span><input class="in" id="shPrice" inputmode="decimal" placeholder="${decimals(B.currency)?'0.00':'0'}" value="${esc(it.price)}"></span></label></div>
+    <div class="sh-h"><b>Who shares it</b><span class="sub">Give someone 2 shares if they had twice as much, for example 2 of 3 beers.</span></div>
+    <ul id="shList" class="shl"></ul>
+    <div class="sh-act"><button type="button" class="btn ghost sm" data-sh="even">Everyone, equally</button><button type="button" class="btn ghost sm" data-sh="clear">Clear</button><span class="grow"></span><button type="button" class="btn ghost sm danger" data-sh="del">${ic('trash',16)}Delete</button></div>
+    <button type="button" class="btn full" data-sh="done">Done</button>`,()=>{shItem=null;refresh(false)});
+  renderShList();
+}
+function renderShList(){
+  const it=B.items.find(x=>x.id===shItem),ul=$('#shList');if(!it||!ul)return;
+  const fa=document.activeElement,fk=fa&&fa.dataset?(fa.dataset.inc?'inc:'+fa.dataset.inc:fa.dataset.dec?'dec:'+fa.dataset.dec:''):'';
+  const d=decimals(B.currency),price=toMinor(it.price,d),w=B.people.map(p=>Math.max(0,+((it.shares||{})[p.id])||0)),a=alloc(price,w);
+  ul.innerHTML=B.people.map((p,i)=>`<li class="${w[i]?'on':''}">${avatar(p)}<span class="shn">${esc(p.name)}<span class="sub">${w[i]?fmt(a[i]):'Not sharing'}</span></span><span class="stepper"><button type="button" data-dec="${p.id}" aria-label="Fewer shares for ${esc(p.name)}"${w[i]?'':' disabled'}>${ic('minus',16)}</button><output>${w[i]}</output><button type="button" data-inc="${p.id}" aria-label="More shares for ${esc(p.name)}">${ic('plus',16)}</button></span></li>`).join('')
+    ||'<li class="sub">Add people first.</li>';
+  if(fk){const [t,id]=fk.split(':');const b=ul.querySelector(`[data-${t}="${CSS.escape(id)}"]`);if(b&&!b.disabled)b.focus();else{const o=ul.querySelector(`[data-inc="${CSS.escape(id)}"]`);o&&o.focus()}}
+}
+$('#shBody').addEventListener('input',e=>{
+  const it=B.items.find(x=>x.id===shItem);if(!it)return;
+  if(e.target.id==='shName')it.name=e.target.value;
+  else if(e.target.id==='shPrice')it.price=e.target.value;
+  else return;
+  save();renderShList();refresh(true);
+});
+$('#shBody').addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.bl){billAction(t);return}
+  if(t.dataset.copyall){const ta=$('#shBody textarea');ta.focus();ta.select();return}
+  const it=B.items.find(x=>x.id===shItem);if(!it)return;
+  it.shares=it.shares||{};
+  if(t.dataset.inc){it.shares[t.dataset.inc]=Math.min(99,(+it.shares[t.dataset.inc]||0)+1)}
+  else if(t.dataset.dec){const v=(+it.shares[t.dataset.dec]||0)-1;if(v>0)it.shares[t.dataset.dec]=v;else delete it.shares[t.dataset.dec]}
+  else if(t.dataset.sh==='even'){it.shares={};B.people.forEach(p=>it.shares[p.id]=1)}
+  else if(t.dataset.sh==='clear'){it.shares={}}
+  else if(t.dataset.sh==='done'){closeSheet();return}
+  else if(t.dataset.sh==='del'){const snap=snapshot();B.items=B.items.filter(x=>x!==it);save();closeSheet();toast('Item deleted',()=>restore(snap));return}
+  else return;
+  save();renderShList();refresh(true);
+});
+
+/* ---------- bills ---------- */
+function openBills(){
+  const list=store.bills.slice().sort((a,b)=>b.updated-a.updated);
+  openSheet('Your bills',`<div class="bl-act"><button type="button" class="btn sm" data-bl="new">${ic('plus',16)}New bill</button>${B.people.length?'<button type="button" class="btn ghost sm" data-bl="same">New bill, same people</button>':''}</div>
+    <ul class="bl">${list.map(b=>{const R=compute(b);return `<li class="${b.id===B.id?'cur':''}" data-id="${b.id}"><button type="button" class="bl-open" data-bl="open"><b>${esc(b.name)}</b><span class="sub">${new Date(b.updated).toLocaleDateString('en-GB',{day:'numeric',month:'short'})} · ${b.people.length} ${b.people.length===1?'person':'people'}</span></button><span class="bl-t">${fmt(R.G.total,b.currency)}</span><button type="button" class="ib" data-bl="del" aria-label="Delete ${esc(b.name)}">${ic('trash',18)}</button></li>`}).join('')}</ul>
+    <p class="sub" style="margin:0">Bills are saved in this browser on this device.</p>`);
+}
+function switchTo(b){
+  B=b;store.current=b.id;pick=null;openP.clear();save(false);
+  renderAll();
+  const p=$('#p'+step);p.classList.remove('inF','inB');void p.offsetWidth;p.classList.add('inF');
+}
+function newBill(same){
+  const nb=blank(B);
+  if(same){nb.people=B.people.map(p=>Object.assign({},p));nb.payer=nb.people[0]?nb.people[0].id:''}
+  if(B.example)store.bills=store.bills.filter(b=>b!==B);
+  store.bills.unshift(nb);
+  step=0;
+  switchTo(nb);
+}
+function billAction(t){
+  const act=t.dataset.bl,li=t.closest('li'),b=li&&store.bills.find(x=>x.id===li.dataset.id);
+  if(act==='new'||act==='same'){sheetDone=null;closeSheet();newBill(act==='same');toast(act==='same'?'New bill with the same people':'New bill started');return}
+  if(act==='open'&&b){sheetDone=null;closeSheet();if(b!==B)switchTo(b);return}
+  if(act==='del'&&b){
+    const snap=snapshot();
+    leave(li,()=>{
+      store.bills=store.bills.filter(x=>x!==b);
+      if(!store.bills.length)store.bills.push(blank(b));
+      if(b===B){B=store.bills[0];store.current=B.id;pick=null;renderAll()}
+      save(false);if(!store.bills.length)return;
+      toast('Bill deleted',()=>{closeSheet();restore(snap)});
+    });
+  }
+}
+
+/* ---------- copy and share ---------- */
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(e){}
+  const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;opacity:0;top:0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();return ok;
+}
+function summaryText(){
+  const R=compute(B),pm=pmap(),on=fxRate()>0,c=m=>{const x=cv(m);return x==null?'':` (≈ ${fmtT(x)})`};
+  let t=`${B.name}\nBill total ${fmt(R.G.total)}${c(R.G.total)}\n`;
+  if(on)t+=`Rate: ${rateLabel()}\n`;
+  t+='\n';
+  R.people.forEach(p=>{t+=`${p.name}: ${fmt(p.total)}${c(p.total)}\n`});
+  if(R.un.length)t+=`Not assigned yet: ${fmt(R.unSum)}\n`;
+  if(R.transfers.length){t+='\nTo settle up:\n';R.transfers.forEach(x=>{t+=`${pm[x.from].name} pays ${pm[x.to].name} ${on?fmtT(cv(x.amount))+' ('+fmt(x.amount)+')':fmt(x.amount)}\n`})}
+  return t.trim();
+}
+async function copySummary(){
+  const t=summaryText();
+  if(await copyText(t))toast('Summary copied. Paste it in your group chat.');
+  else openSheet('Copy summary',`<textarea readonly aria-label="Summary">${esc(t)}</textarea><button type="button" class="btn full" data-copyall="1">Select all</button>`);
+}
+function b64e(str){const by=new TextEncoder().encode(str);let s='';for(let i=0;i<by.length;i+=0x8000)s+=String.fromCharCode.apply(null,by.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s);return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))}
+function encodeBill(b){return b64e(JSON.stringify({v:1,n:b.name,c:b.currency,p:b.people.map(p=>[p.id,p.name,p.h]),i:b.items.map(it=>[it.name,it.price,it.shares]),s:[b.svc,b.tax,b.tip,b.compound?1:0,b.disc,b.discType],y:[b.payer,b.multi?1:0,b.paid],f:[b.fx.to,b.fx.rate,b.fx.fee,b.fx.src,b.fx.date]}))}
+function decodeBill(str){
+  const o=JSON.parse(b64d(str)),b=blank();
+  b.name=String(o.n||'Shared bill').slice(0,40);b.currency=/^[A-Z]{3}$/.test(o.c)?o.c:'SGD';
+  b.people=(o.p||[]).map(x=>({id:String(x[0]),name:String(x[1]||'?').slice(0,24),h:+x[2]||200}));
+  b.items=(o.i||[]).map(x=>({id:nid(),name:String(x[0]||'').slice(0,48),price:String(x[1]||''),shares:x[2]&&typeof x[2]==='object'?x[2]:{}}));
+  const s=o.s||[];b.svc=String(s[0]||'');b.tax=String(s[1]||'');b.tip=String(s[2]||'');b.compound=!!s[3];b.disc=String(s[4]||'');b.discType=s[5]==='pct'?'pct':'amt';
+  const y=o.y||[];b.payer=String(y[0]||'');b.multi=!!y[1];b.paid=y[2]&&typeof y[2]==='object'?y[2]:{};
+  const f=o.f||[];b.fx=Object.assign(b.fx,{to:/^[A-Z]{3}$/.test(f[0])?f[0]:'',rate:String(f[1]||''),fee:String(f[2]||''),src:f[3]==='live'?'live':'manual',date:String(f[4]||''),at:Date.now()});
+  return norm(b);
+}
+function importHash(){
+  if(INAPP||!location.hash.startsWith('#b='))return;
+  try{const b=decodeBill(location.hash.slice(3));store.bills.unshift(b);store.current=b.id;B=b;step=3;save(false);setTimeout(()=>toast('Opened a shared bill'),300)}
+  catch(e){setTimeout(()=>toast('That link could not be opened'),300)}
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+}
+
+/* ---------- receipt scanning ---------- */
+let sampleFn=null;
+const sampleP=INAPP?(async()=>{try{const s=await window.claude.use('sample');if(!s)return null;let ok=true;try{const l=await s.limits();ok=!!(l&&l.images)}catch(e){}if(!ok)return null;sampleFn=s;return s}catch(e){return null}})():Promise.resolve(null);
+async function getSample(){if(sampleFn)return sampleFn;if(!INAPP)return null;return Promise.race([sampleP,new Promise(r=>setTimeout(()=>r(null),5000))])}
+let tessP=null;
+function loadTess(){
+  if(window.Tesseract)return Promise.resolve();
+  if(!tessP)tessP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=res;s.onerror=()=>{tessP=null;rej(new Error('The receipt reader could not load. Check your connection and try again.'))};document.head.appendChild(s)});
+  return tessP;
+}
+function shrink(file,max){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(b=>b?res(b):rej(new Error('That photo could not be prepared.')),'image/jpeg',.88)};
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('That file could not be opened as an image.'))};
+    img.src=url;
+  });
+}
+function parseJSON(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('');return JSON.parse(t.slice(a,b+1))}
+const PROMPT=`You read restaurant receipts. Look at the attached photo and return ONLY a JSON object, no other text, in this shape:
+{"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"service_pct":10,"tax_pct":9,"total":123.45}
+Rules:
+- One entry per ordered line. If a line has a quantity, keep one entry, put the quantity in the name like "2x Tiger beer", and use the line total as price.
+- Do NOT include subtotal, total, service charge, GST, VAT, tax, tip, rounding, cash, card or change lines as items.
+- Discount or promotion lines: include them with a negative price.
+- service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. total: the final amount printed, or null.
+- Prices are plain numbers without currency symbols or thousands separators.
+- Indonesian receipts use dots for thousands (45.000 means 45000) and often show tax as PB1 or Pajak and service charge as Service or Layanan.
+- If the image is not a receipt, return {"items":[]}.`;
+let scanJob=null,scanData=null,stageT=null;
+function scanView(html,err){const a=$('#scanArea');a.hidden=false;a.classList.toggle('warn',!!err);a.innerHTML=html;a.classList.remove('enter');void a.offsetWidth;a.classList.add('enter')}
+function scanClose(){const a=$('#scanArea');clearInterval(stageT);scanData=null;if(a.hidden)return;leave(a,()=>{a.hidden=true;a.classList.remove('leaving','warn');a.style.maxHeight='';a.innerHTML=''})}
+async function scan(file){
+  if(!file)return;
+  if(scanJob)scanJob.cancel=true;
+  const job={cancel:false,ctl:new AbortController(),worker:null};scanJob=job;
+  const url=URL.createObjectURL(file);
+  scanView(`<div class="scanning"><div class="thumb"><img src="${url}" alt="Your receipt photo"><i class="beam"></i></div><div class="sk"><b>Reading your receipt</b><span class="sub" id="scanStage">Finding items and prices</span><div class="skel"></div><div class="skel"></div><div class="skel"></div><div><button type="button" class="btn ghost sm" data-scan="cancel">Cancel</button></div></div></div>`);
+  const stages=['Finding items and prices','Checking service charge and GST','Adding it all up','Almost done'];let si=0;
+  clearInterval(stageT);stageT=setInterval(()=>{const el=$('#scanStage');if(el&&!el.dataset.pct)el.textContent=stages[Math.min(++si,stages.length-1)]},2600);
+  try{
+    const s=await getSample();let res;
+    if(s){
+      const blob=await shrink(file,1600);
+      const r=await s(PROMPT,{images:[blob],signal:job.ctl.signal});
+      res=parseJSON(r.text||'');
+    }else{
+      const blob=await shrink(file,2000);
+      await loadTess();if(job.cancel)return;
+      const w=await window.Tesseract.createWorker('eng',1,{logger:m=>{const el=$('#scanStage');if(el&&m.status==='recognizing text'){el.dataset.pct=1;el.textContent=`Reading text, ${Math.round(m.progress*100)}%`}}});
+      job.worker=w;if(job.cancel){w.terminate();return}
+      const out=await w.recognize(blob);w.terminate();job.worker=null;
+      res=parseReceiptText(out.data.text,decimals(B.currency));res.local=true;
+    }
+    if(job.cancel)return;
+    const items=(Array.isArray(res.items)?res.items:[]).map(x=>({name:String(x&&x.name||'').replace(/\s+/g,' ').trim().slice(0,48),price:Number(x&&x.price),on:true})).filter(x=>x.name&&isFinite(x.price)&&x.price!==0);
+    clearInterval(stageT);
+    if(!items.length){scanView(`<div class="rv"><b>No items found in that photo.</b><span>Try a sharp, straight-on shot with the whole receipt in frame, or add items by hand.</span><div class="rv-act"><button type="button" class="btn ghost sm" data-scan="close">Close</button></div></div>`,true);return}
+    const n=v=>v==null||v===''||!isFinite(+v)?null:+v;
+    scanData={items,local:!!res.local,currency:typeof res.currency==='string'?res.currency.toUpperCase():null,svc:n(res.service_pct),tax:n(res.tax_pct),total:n(res.total)};
+    renderReview(true);
+  }catch(err){
+    if(job.cancel)return;
+    clearInterval(stageT);
+    const msg=err&&err.code==='not_granted'?'Reading receipts needs your permission. Try again and allow it, or add items by hand.'
+      :err&&err.code==='rate_limited'?'Too many scans in a short time. Wait a minute, then try again.'
+      :err&&err.message&&!err.code?err.message:'The receipt could not be read. Try another photo, or add items by hand.';
+    scanView(`<div class="rv"><b>Couldn't read that receipt</b><span>${esc(msg)}</span><div class="rv-act"><button type="button" class="btn ghost sm" data-scan="close">Close</button></div></div>`,true);
+  }finally{URL.revokeObjectURL(url);if(scanJob===job)scanJob=null}
+}
+function renderReview(animate){
+  const D=scanData,d=decimals(D.currency&&decimals(D.currency)!=null?D.currency:B.currency),m=x=>Math.round(x*Math.pow(10,d)),cur=D.currency&&/^[A-Z]{3}$/.test(D.currency)?D.currency:B.currency;
+  const on=D.items.filter(x=>x.on),pos=on.filter(x=>x.price>0),neg=on.filter(x=>x.price<0);
+  const sum=pos.reduce((a,x)=>a+m(x.price),0),disc=neg.reduce((a,x)=>a-m(x.price),0),base=Math.max(0,sum-disc);
+  const sv=D.svc!=null?D.svc:pct(B.svc),tx=D.tax!=null?D.tax:pct(B.tax);
+  const svA=Math.round(base*sv/100),est=base+svA+Math.round((base+(B.compound?svA:0))*tx/100);
+  const rt=D.total!=null&&D.total>0?m(D.total):null;
+  const chk=rt==null?'':Math.abs(rt-est)<=Math.max(1,Math.round(.05*Math.pow(10,d)))?`<p class="ok">${ic('check',14)}Matches the receipt total of ${fmt(rt,cur)}</p>`:`<p class="warn" style="margin:0">These lines come to ${fmt(est,cur)} with charges, but the receipt says ${fmt(rt,cur)}. Check for missed or misread lines.</p>`;
+  const set=[];if(D.svc!=null)set.push(`service charge to ${D.svc}%`);if(D.tax!=null)set.push(`GST or tax to ${D.tax}%`);if(disc)set.push(`a discount of ${fmt(disc,cur)}`);
+  const html=`<div class="rv"><div class="rv-h"><b>Found ${D.items.length} line${D.items.length>1?'s':''}</b><span class="sub">${D.local?'Read on this device, so double-check the prices. ':''}Untick anything that isn't an item.</span></div>
+    <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}</label><span>${fmt(m(x.price),cur)}</span></li>`).join('')}</ul>
+    ${set.length?`<span class="sub">This will also set ${set.join(', ')}.</span>`:''}${chk}
+    <div class="rv-act"><button type="button" class="btn" data-scan="add"${pos.length?'':' disabled'}>Add ${pos.length} item${pos.length===1?'':'s'}</button>${B.items.length?'<button type="button" class="btn ghost" data-scan="replace">Replace current items</button>':''}<button type="button" class="btn ghost" data-scan="close">Discard</button></div></div>`;
+  if(animate)scanView(html);else{$('#scanArea').innerHTML=html}
+}
+$('#scanArea').addEventListener('change',e=>{
+  const i=e.target.dataset&&e.target.dataset.rv;if(i==null||!scanData)return;
+  scanData.items[+i].on=e.target.checked;renderReview(false);const c=$('#rv-'+i);c&&c.focus();
+});
+$('#scanArea').addEventListener('click',e=>{
+  const b=e.target.closest('[data-scan]');if(!b)return;
+  const act=b.dataset.scan;
+  if(act==='cancel'){if(scanJob){scanJob.cancel=true;try{scanJob.ctl.abort()}catch(x){}if(scanJob.worker)scanJob.worker.terminate();scanJob=null}scanClose();return}
+  if(act==='close'||!scanData){scanClose();return}
+  const D=scanData;
+  if(D.currency&&/^[A-Z]{3}$/.test(D.currency)&&D.currency!==B.currency){try{new Intl.NumberFormat('en',{style:'currency',currency:D.currency});applyCurrency(D.currency)}catch(x){}}
+  const d=decimals(B.currency),on=D.items.filter(x=>x.on);
+  const add=on.filter(x=>x.price>0).map(x=>({id:nid(),name:x.name,price:fmtInput(Math.round(x.price*Math.pow(10,d))),shares:{}}));
+  const disc=on.filter(x=>x.price<0).reduce((a,x)=>a-Math.round(x.price*Math.pow(10,d)),0);
+  const snap=snapshot();
+  if(act==='replace')B.items=add;else B.items=B.items.concat(add);
+  add.forEach(x=>fresh.add(x.id));
+  if(D.svc!=null)B.svc=String(D.svc);
+  if(D.tax!=null)B.tax=String(D.tax);
+  if(disc){const prev=act!=='replace'&&B.discType==='amt'?toMinor(B.disc,d):0;B.discType='amt';B.disc=fmtInput(prev+disc)}
+  save();scanClose();refresh(false);
+  toast(`Added ${add.length} item${add.length===1?'':'s'} from the receipt`,()=>restore(snap));
+});
+$('#scanFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';scan(f)});
+const drop=$('#drop');
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('drag')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('drag')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f&&/^image\//.test(f.type))scan(f)});
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(+g.dataset.go)});
+$$('.st').forEach(b=>b.addEventListener('click',()=>go(+b.dataset.step)));
+$('#back').addEventListener('click',()=>go(step-1));
+$('#next').addEventListener('click',()=>{if(step<3)go(step+1);else copySummary()});
+$('#billName').addEventListener('input',e=>{B.name=e.target.value;save()});
+$('#billName').addEventListener('blur',e=>{if(!B.name.trim()){B.name='Bill, '+today();e.target.value=B.name;save()}});
+$('#billsBtn').addEventListener('click',openBills);
+$('#startOwn').addEventListener('click',()=>{newBill(false)});
+
+$('#addItem').addEventListener('submit',e=>{
+  e.preventDefault();
+  const d=decimals(B.currency);let name=$('#newName').value.trim(),price=$('#newPrice').value.trim();
+  if(!price){const m=name.match(/^(.*\S)\s+(\d[\d.,]*\s*(?:k|rb|ribu|jt|juta)?)$/i);if(m&&toMinor(m[2],d)){name=m[1];price=m[2]}}
+  if(!name&&!price){$('#newName').focus();return}
+  const mm=toMinor(price,d);if(mm)price=fmtInput(mm);
+  const it={id:nid(),name,price,shares:{}};B.items.push(it);fresh.add(it.id);
+  $('#newName').value='';$('#newPrice').value='';
+  save();refresh(false);$('#newName').focus();
+});
+$('#itemList').addEventListener('input',e=>{
+  const li=e.target.closest('.irow'),it=li&&B.items.find(x=>x.id===li.dataset.id);if(!it)return;
+  if(e.target.classList.contains('iname'))it.name=e.target.value;
+  if(e.target.classList.contains('iprice'))it.price=e.target.value;
+  save();refresh(true);
+});
+$('#itemList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-del]');if(!b)return;
+  const li=b.closest('.irow'),id=li.dataset.id,snap=snapshot();
+  leave(li,()=>{B.items=B.items.filter(x=>x.id!==id);save();refresh(false);toast('Item removed',()=>restore(snap))});
+});
+['svc','tax','tip','disc'].forEach(k=>$('#'+k).addEventListener('input',e=>{B[k]=e.target.value;if(k==='svc'||k==='tax')rememberCharges();save();refresh(true)}));
+$('#compound').addEventListener('change',e=>{B.compound=e.target.checked;rememberCharges();save();refresh(true)});
+$('#discSeg').addEventListener('click',e=>{const b=e.target.closest('[data-dt]');if(!b)return;B.discType=b.dataset.dt;save();renderCharges();refresh(true)});
+function applyCurrency(c){
+  const P=prefs();B.currency=c;P.currency=c;
+  if(B.fx.to===c)B.fx.to='';
+  else if(B.fx.to){const f=fxFor(c,B.fx.to);Object.assign(B.fx,{rate:f.rate,src:f.src,at:f.at,date:f.date})}
+  else if(P.home&&P.home!==c)B.fx=Object.assign(fxFor(c,P.home),{fee:B.fx.fee});
+}
+function setCurrency(c){
+  if(!c||c===B.currency)return;
+  const snap=snapshot();applyCurrency(c);
+  const ch=prefs().charges[c]||defaultCharges(c),changed=String(ch.svc)!==String(B.svc)||String(ch.tax)!==String(B.tax)||!!ch.compound!==!!B.compound;
+  B.svc=String(ch.svc);B.tax=String(ch.tax);B.compound=!!ch.compound;
+  save();refresh(false);autoRate();
+  toast(changed?`Switched to ${c}, with service ${pct(B.svc)}% and tax ${pct(B.tax)}%`:`Switched to ${c}`,()=>restore(snap));
+}
+function setFxTo(v){
+  prefs().home=v||'';
+  if(!v||v===B.currency)B.fx.to='';
+  else{const f=fxFor(B.currency,v);Object.assign(B.fx,{to:v,rate:f.rate,src:f.src,at:f.at,date:f.date})}
+  save();refresh(false);autoRate();
+}
+async function getJSON(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error(String(r.status));return await r.json()}finally{clearTimeout(t)}}
+const fxTried=new Set();let fxBusy=false;
+async function autoRate(force){
+  if(INAPP||fxBusy||!fxOn())return;
+  const fx=B.fx,to=fx.to,from=B.currency,key=B.id+to+from,r=parseRate(fx.rate);
+  if(!force){
+    if(fxTried.has(key))return;
+    if(r&&fx.src==='manual')return;
+    if(r&&fx.src==='live'&&Date.now()-fx.at<6*3600e3)return;
+    fxTried.add(key);
+  }
+  fxBusy=true;const n=$('#fxNote');if(n)n.textContent='Getting the latest rate...';
+  const bill=B;let rate=0,date='';
+  try{const j=await getJSON(`https://api.frankfurter.dev/v2/rate/${to}/${from}`);rate=+j.rate;date=j.date||''}catch(e){}
+  if(!(rate>0)){try{const j=await getJSON(`https://open.er-api.com/v6/latest/${to}`);rate=+((j.rates||{})[from]);const t=j.time_last_update_utc?new Date(j.time_last_update_utc):null;date=t&&!isNaN(t)?t.toISOString().slice(0,10):''}catch(e){}}
+  fxBusy=false;
+  if(bill!==B||B.fx.to!==to||B.currency!==from)return;
+  if(!force&&B.fx.src==='manual'&&parseRate(B.fx.rate))return;
+  if(rate>0){Object.assign(B.fx,{rate:fmtRate(rate),src:'live',at:Date.now(),date});prefs().rates[to+'/'+from]={rate,at:Date.now(),date,src:'live'};save(false);refresh(false);if(force)toast(`Rate updated: 1 ${to} = ${fmtRate(rate)} ${from}`)}
+  else{const m=$('#fxNote');if(m)m.textContent='Could not get a live rate right now. Type the rate from your bank or card app.'}
+}
+$('#cur').addEventListener('change',e=>setCurrency(e.target.value));
+$('#fxTo').addEventListener('change',e=>setFxTo(e.target.value));
+$('#presets').addEventListener('click',e=>{
+  const b=e.target.closest('[data-pi]');if(!b)return;
+  const p=presetsFor(B.currency)[+b.dataset.pi];if(!p)return;
+  B.svc=p[1];B.tax=p[2];if(+p[1]&&+p[2])B.compound=p[3];if(!+p[1]&&!+p[2])B.tip='0';
+  rememberCharges();save();renderCharges();refresh(true);
+});
+function tidyMoney(el,setv){const m=toMinor(el.value,decimals(B.currency));if(!m)return;const v=fmtInput(m);if(v!==el.value){el.value=v;setv(v);save();refresh(true)}}
+$('#itemList').addEventListener('change',e=>{if(!e.target.classList.contains('iprice'))return;const li=e.target.closest('.irow'),it=li&&B.items.find(x=>x.id===li.dataset.id);if(it)tidyMoney(e.target,v=>{it.price=v})});
+$('#disc').addEventListener('change',e=>{if(B.discType==='amt')tidyMoney(e.target,v=>{B.disc=v})});
+$('#shBody').addEventListener('change',e=>{if(e.target.id!=='shPrice')return;const it=B.items.find(x=>x.id===shItem);if(it){tidyMoney(e.target,v=>{it.price=v});renderShList()}});
+
+$('#addPerson').addEventListener('submit',e=>{
+  e.preventDefault();
+  const names=$('#newPerson').value.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,30);
+  if(!names.length){$('#newPerson').focus();return}
+  names.forEach(n=>{const h=HUES.find(x=>!B.people.some(p=>p.h===x));const p={id:nid(),name:n.slice(0,24),h:h==null?HUES[B.people.length%HUES.length]:h};B.people.push(p);fresh.add(p.id)});
+  if(!B.payer&&!B.multi&&B.people.length)B.payer=B.people[0].id;
+  $('#newPerson').value='';save();refresh(false);$('#newPerson').focus();
+});
+$('#peopleList').addEventListener('input',e=>{
+  const li=e.target.closest('.prow'),p=li&&B.people.find(x=>x.id===li.dataset.id);if(!p)return;
+  p.name=e.target.value;li.querySelector('.av').textContent=ini(p.name);save();refresh(true);
+});
+$('#peopleList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-del]');if(!b)return;
+  const li=b.closest('.prow'),id=li.dataset.id,p=B.people.find(x=>x.id===id),snap=snapshot();
+  leave(li,()=>{
+    B.people=B.people.filter(x=>x.id!==id);
+    B.items.forEach(it=>{if(it.shares)delete it.shares[id]});
+    if(B.paid)delete B.paid[id];if(B.payer===id)B.payer='';
+    save();refresh(false);toast(`${p?p.name:'Person'} removed`,()=>restore(snap));
+  });
+});
+
+$('#picker').addEventListener('click',e=>{
+  const b=e.target.closest('[data-pk]');if(!b)return;pick=b.dataset.pk;
+  $$('#picker .pk').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  const R=compute(B);renderAssign(R);tweens();
+  const nb=$('#picker .pk[aria-pressed="true"]');if(nb){if(e.detail===0)nb.focus();nb.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest',inline:'nearest'})}
+});
+$('#assignMain').addEventListener('click',e=>{
+  if(e.target.closest('[data-bulk]')){
+    const R=compute(B),ids=new Set(R.un.map(u=>u.id)),snap=snapshot();
+    B.items.forEach(it=>{if(ids.has(it.id)){it.shares={};B.people.forEach(p=>it.shares[p.id]=1)}});
+    popKey='';save();refresh(false);toast(`Split ${ids.size} item${ids.size>1?'s':''} with everyone`,()=>restore(snap));return;
+  }
+  const li=e.target.closest('.arow');if(!li)return;
+  const it=B.items.find(x=>x.id===li.dataset.id);if(!it)return;
+  if(e.target.closest('[data-adj]')){openItem(it.id);return}
+  if(!e.target.closest('[data-tap]'))return;
+  it.shares=it.shares||{};
+  if(pick==='*'){
+    const all=B.people.every(p=>it.shares[p.id]>0);
+    it.shares={};if(!all)B.people.forEach(p=>it.shares[p.id]=1);
+    popKey=all?'':it.id+':*';
+  }else if(it.shares[pick]>0){delete it.shares[pick];popKey=''}
+  else{it.shares[pick]=1;popKey=it.id+':'+pick}
+  save();refresh(false);
+  const nb=$(`#assignList .arow[data-id="${CSS.escape(it.id)}"] .atap`);if(nb&&e.detail===0)nb.focus();
+});
+
+$('#payBox').addEventListener('click',e=>{
+  const b=e.target.closest('[data-payer]');if(!b)return;
+  if(b.dataset.payer==='*'){B.multi=!B.multi}else{B.multi=false;B.payer=b.dataset.payer}
+  save();refresh(false);
+});
+$('#payBox').addEventListener('input',e=>{const id=e.target.dataset.pay;if(!id)return;B.paid=B.paid||{};B.paid[id]=e.target.value;save();refresh(true)});
+$('#xfers').addEventListener('click',e=>{
+  const b=e.target.closest('[data-settle]');if(!b)return;
+  const k=b.dataset.settle;if(B.settled[k])delete B.settled[k];else B.settled[k]=true;
+  save();refresh(true);
+});
+$('#perList').addEventListener('click',e=>{
+  const h=e.target.closest('.pc-h');if(!h)return;
+  const li=h.closest('.pc'),id=li.dataset.id,op=!li.classList.contains('open');
+  li.classList.toggle('open',op);h.setAttribute('aria-expanded',String(op));
+  if(op)openP.add(id);else openP.delete(id);
+});
+$('#payBox').addEventListener('change',e=>{const id=e.target.dataset.pay;if(id)tidyMoney(e.target,v=>{B.paid[id]=v})});
+$('#fxCard').addEventListener('change',e=>{if(e.target.id==='fxTo2')setFxTo(e.target.value)});
+$('#fxCard').addEventListener('input',e=>{
+  if(e.target.id==='fxRate'){B.fx.rate=e.target.value;B.fx.src='manual';B.fx.at=Date.now();const r=parseRate(B.fx.rate);if(r)prefs().rates[B.fx.to+'/'+B.currency]={rate:r,at:Date.now(),src:'manual'};save();refresh(true)}
+  else if(e.target.id==='fxFee'){B.fx.fee=e.target.value;prefs().fee=e.target.value;save();refresh(true)}
+});
+$('#fxCard').addEventListener('click',e=>{if(e.target.closest('#fxLive'))autoRate(true)});
+$('#copySum').addEventListener('click',copySummary);
+$('#shareNative').addEventListener('click',async()=>{try{await navigator.share({title:B.name,text:summaryText()})}catch(e){}});
+$('#shareLink').addEventListener('click',async()=>{
+  const url=location.origin+location.pathname+'#b='+encodeBill(B);
+  if(await copyText(url))toast('Link copied. Anyone with it can open this bill.');
+  else openSheet('Copy link',`<textarea readonly aria-label="Link">${esc(url)}</textarea><button type="button" class="btn full" data-copyall="1">Select all</button>`);
+});
+
+/* ---------- start ---------- */
+if(!INAPP){$('#shareLink').hidden=false;$('#shareNative').hidden=!navigator.share}
+$('#sideWrap').hidden=false;
+try{new ResizeObserver(()=>document.documentElement.style.setProperty('--hh',$('#hdr').offsetHeight+'px')).observe($('#hdr'))}catch(e){}
+importHash();
+renderAll();
+autoRate();
+</script>
+</body>
+</html>
