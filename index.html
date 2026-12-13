@@ -153,6 +153,9 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 .rvl li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 8px;border-radius:10px;transition:opacity .2s,background .2s}
 .rvl li:hover{background:var(--surface-2)}
 .rvl li.off{opacity:.45}
+.rvl li.fx{background:color-mix(in srgb,var(--warn,#d97706) 10%,transparent)}
+.rvl li.fx .tag{background:var(--warn-bg);color:var(--warn)}
+.rvl li.fx .rvp{border-color:color-mix(in srgb,var(--warn,#d97706) 60%,transparent)}
 .rvl li.off span:last-child{text-decoration:line-through}
 .rvl label{overflow-wrap:anywhere;cursor:pointer}
 .rvl span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
@@ -633,9 +636,11 @@ function finishCharges(o,d){
     if(p!=null){o.service_pct=0;o.tax_pct=p;o.tax_on_service=false;o.combined=true}
   }
   let svA=!o.combined&&num(o.service_amount)>0&&!o.service_inclusive?m(o.service_amount):null;
+  if(o.service_pct>0&&svA!=null&&sub>0){const p=nice(svA/sub*100);if(p!=null&&Math.abs(p-o.service_pct)>=1)o.service_pct=p}
   if(o.service_pct==null&&svA!=null&&sub>0){const p=nice(svA/sub*100);o.service_pct=p!=null?p:exact(svA,sub)}
   if(svA==null&&o.service_pct>0&&sub>0)svA=Math.round(sub*o.service_pct/100);
   const txA=!o.combined&&num(o.tax_amount)>0&&!o.tax_inclusive?m(o.tax_amount):null;
+  if(o.tax_pct>0&&txA!=null&&sub>0){const p1=svA?nice(txA/(sub+svA)*100):null,p2=nice(txA/sub*100),ok=[p1,p2].filter(x=>x!=null);if(ok.length&&ok.every(x=>Math.abs(x-o.tax_pct)>=1))o.tax_pct=ok[0]}
   if(o.tax_pct==null&&txA!=null&&sub>0){
     const a=svA?nice(txA/(sub+svA)*100):null,b=nice(txA/sub*100);
     if(a!=null){o.tax_pct=a;o.tax_on_service=true}else if(b!=null){o.tax_pct=b;o.tax_on_service=false}
@@ -655,7 +660,10 @@ function parseReceiptText(text,d){
   d=d==null?2:d;
   const out={items:[],service_pct:null,tax_pct:null,total:null,subtotal:null,service_amount:null,tax_amount:null,combined_amount:null,combined_pct:null,tax_inclusive:false,service_inclusive:false,currency:null};
   const SVC=/\bserv|\bsvc\b|s\/c|\bsrv\b|layanan/,TAX=/\bgst\b|\bvat\b|\btax|\bpb\s*1\b|\bpajak|\bppn\b/,INC=/\bincl|inclusive|included|termasuk/;
-  const TOT=/\b(?:sum|grand|net)?\s*total\b|amount\s*due|jumlah/i;
+  const TOT=/\b(?:sum|grand|net)?\s*total\b|amount\s*due|jumlah|\bto\s*pay\b/i;
+  const fixDigits=x=>x.replace(/(\d[.,]) (\d{3})(?!\d)/g,'$1$2').replace(d>0?/(\d\.) (\d{2})(?![\d.,])/g:/$^/,'$1$2').replace(/[Il|](?=[.,]\d{3}(?!\d))/g,'1').replace(/(\d)[Oo](?=[\d.,]|$)/g,'$10').replace(/(\d[.,])[Oo]/g,'$10').replace(/[S$](?=[.,]\d{3}(?!\d))/g,'5').replace(/(\d)S(?=\d)/g,'$15');
+  const clean=x=>x.replace(/\s+(?:R[pn]|Re|IDR)\S{0,4}$/i,'').replace(/^[^A-Za-z0-9(]+/,'').replace(/^(?:\S{1,3}\s+){0,2}?[A-Z]{1,4}\d{4,}\s+/,'').replace(/^(?:(?:[^A-Za-z0-9(\s]+|[A-Za-z])\s+)+(?=\S{2,})/,'').replace(/^[A-Z]{2}\s+(?=[a-z])/,'').replace(/[.\-_:*$=|]+$/,'').trim();
+  const itemOK=v=>d!==0||(v%100===0&&v<=1e8);
   const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|printed|tel\b|telp|phone|npwp|instagram)/i;
   const TOK=/(-\s?)?(?:IDR|RP\.?|S\$|US\$|\$|RM)?\s?(\d[\d.,]*\d|\d)(\s?-)?/gi;
   const priceOf=raw=>{
@@ -671,38 +679,127 @@ function parseReceiptText(text,d){
     if(/^\d+[.,]\d{2}$/.test(t))return parseFloat(t.replace(',','.'));
     return null;
   };
-  const tots=[];let chg=Infinity;
+  const tots=[],names=[],lone=[];let chg=Infinity;
   String(text||'').split(/\r?\n/).forEach((raw,li)=>{
-    const line=raw.replace(/\s+/g,' ').trim();if(!line)return;
-    const lower=line.toLowerCase(),isS=SVC.test(lower),isT=TAX.test(lower),inc=INC.test(lower);
+    const line=fixDigits(raw.replace(/\s+/g,' ').trim());if(!line)return;
+    const lower=line.toLowerCase(),isS=SVC.test(lower),isT=TAX.test(lower)||isS&&/\bt[aeiou][xk]\b/.test(lower),inc=INC.test(lower);
     if(inc&&isT)out.tax_inclusive=true;
     if(inc&&isS)out.service_inclusive=true;
     const pm=line.match(/(\d{1,2}(?:[.,]\d+)?)\s?%/);
     if(pm&&!inc){const v=parseFloat(pm[1].replace(',','.'));if(isFinite(v)){if(isS&&isT){if(out.combined_pct==null)out.combined_pct=v}else if(isS&&out.service_pct==null)out.service_pct=v;else if(isT&&out.tax_pct==null)out.tax_pct=v}}
     let last=null,mm;TOK.lastIndex=0;
     while((mm=TOK.exec(line))){if(pm&&mm.index>=pm.index&&mm.index<pm.index+pm[0].length)continue;last={m:mm,i:mm.index}}
-    if(!last)return;
-    const val=priceOf(last.m[2]);if(val==null||!val)return;
-    const name=line.slice(0,last.i).replace(/^[^A-Za-z0-9(]+/,'').replace(/^(?:\d{1,2}\s+)?[A-Z]{1,4}\d{4,}\s+/,'').replace(/[.\-_:*$=]+$/,'').trim();
+    const val=last?priceOf(d>0&&/^\d{1,4}\.\d{2}0$/.test(last.m[2])?last.m[2].slice(0,-1):last.m[2]):null;
+    if(val==null||!val){
+      const nm=clean(line);
+      if(nm.replace(/[^a-z]/gi,'').length>=3&&!SKIP.test(nm)&&!TOT.test(nm)&&!isS&&!isT&&!inc&&!/\d{3,}/.test(nm))names.push({name:nm,li});
+      return;
+    }
+    const pre=line.slice(0,last.i),name=clean(pre);
     if(/sub\s*-?\s*total/i.test(name)){out.subtotal=val;return}
     if(TOT.test(name)){tots.push({v:val,i:li});return}
     if(!inc&&isS&&isT){if(out.combined_amount==null){out.combined_amount=val;chg=Math.min(chg,li)}return}
     if(!inc&&isS){if(out.service_amount==null){out.service_amount=val;chg=Math.min(chg,li)}return}
     if(!inc&&isT){if(out.tax_amount==null){out.tax_amount=val;chg=Math.min(chg,li)}return}
     if(SKIP.test(name))return;
-    if(name.replace(/[^a-z]/gi,'').length<3)return;
+    if(name.replace(/[^a-z]/gi,'').length<3){
+      if(!/\d/.test(pre)&&itemOK(val))lone.push({v:val,li});
+      return;
+    }
+    const odd=!itemOK(val);if(odd&&!(d===0&&val<=1e8&&/^\d{1,3}(?:[.,]\d{3})+$/.test(last.m[2])))return;
     const neg=!!(last.m[1]||last.m[3])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
     const junk=/[£|\\{}<>~^@]/.test(name)||name.replace(/[^a-z]/gi,'').length/name.length<0.55;
-    out.items.push({name:name.slice(0,48),price:neg?-val:val,maybe:junk||undefined});
+    const ds=line.slice(0,last.i+last.m[0].indexOf(last.m[2])),sus=odd||/[A-Za-z&%#@§]$/.test(ds)&&!/(?:rp|idr|rm)$/i.test(ds)||undefined;
+    out.items.push({name:name.slice(0,48),price:neg?-val:val,maybe:junk||undefined,li,sus});
   });
   if(tots.length){
     if(chg<Infinity){const before=tots.filter(t=>t.i<chg),after=tots.filter(t=>t.i>chg);if(out.subtotal==null&&before.length)out.subtotal=before[before.length-1].v;if(after.length)out.total=Math.max(...after.map(t=>t.v))}
     else out.total=Math.max(...tots.map(t=>t.v));
   }
+  const key=n=>String(n).toLowerCase().replace(/[^a-z]/g,''),known=new Set(out.items.map(x=>key(x.name))),used=new Set();
+  lone.forEach(p=>{
+    let best=-1,bs=-1;
+    names.forEach((n,i)=>{if(used.has(i))return;const dl=p.li-n.li;if(!dl||dl>3||dl<-3)return;const sc=(known.has(key(n.name))?10:0)+(dl>0?4-dl:2+dl/2);if(sc>bs){bs=sc;best=i}});
+    if(best>=0){used.add(best);out.items.push({name:names[best].name.slice(0,48),price:p.v,li:p.li});known.add(key(names[best].name))}
+  });
+  out.items.sort((a,b)=>a.li-b.li);
+  out.loose=names.filter((n,i)=>!used.has(i)&&!out.items.some(x=>key(x.name)===key(n.name)));
+  out.spare=names.filter((n,i)=>!used.has(i)&&out.items.some(x=>x.price>0&&key(x.name)===key(n.name))).map(n=>n.name);
   if(out.subtotal)out.items.forEach(x=>{if(x.price>out.subtotal*1.001)x.maybe=true});
+  const raw=JSON.parse(JSON.stringify(out));
+  const r=finalizeScan(out,d);r.raw=raw;return r;
+}
+function lev(a,b){if(Math.abs(a.length-b.length)>2)return 9;let p=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
+function finalizeScan(out,d){
+  const TOTW=/total|sum|jumlah|bayar|pay|tunai|cash|kembali|change|visa|master|card/i;
+  if(out.subtotal)out.items.forEach(x=>{if(x.price>out.subtotal*1.001)x.maybe=true});
+  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P)),key=n=>String(n).toLowerCase().replace(/[^a-z]/g,'');
+  const counts={};out.items.forEach(x=>{const k=key(x.name);counts[k]=(counts[k]||0)+1});
+  const forms={};out.items.forEach(x=>{const k=key(x.name);(forms[k]=forms[k]||{})[x.name]=(forms[k][x.name]||0)+1});
+  out.items.forEach(x=>{const f=forms[key(x.name)];x.name=Object.keys(f).sort((p,q)=>f[q]-f[p])[0]});
+  out.items.forEach(x=>{const k=key(x.name);if(k.length<6||counts[k]>1)return;const twin=out.items.find(y=>counts[key(y.name)]>1&&lev(k,key(y.name))<=2);if(twin)x.name=twin.name});
+  const sumNow=()=>out.items.filter(x=>!x.maybe).reduce((a,x)=>a+m(x.price),0);
+  if(out.subtotal>0){
+    let gap=m(out.subtotal)-sumNow();
+    if(gap>tol&&out.spare&&out.spare.length){
+      const add=[];for(const nm of out.spare){const tw=out.items.find(y=>!y.maybe&&y.price>0&&key(y.name)===key(nm));if(tw&&m(tw.price)<=gap+tol){add.push({name:tw.name,price:tw.price,li:(tw.li||0)+.5});gap-=m(tw.price)}}
+      if(Math.abs(gap)<=tol)out.items=out.items.concat(add).sort((a,b)=>(a.li||0)-(b.li||0));else gap=m(out.subtotal)-sumNow();
+    }
+    const sus=out.items.filter(x=>x.sus&&!x.maybe&&x.price>0);
+    if(Math.abs(gap)>tol&&sus.length===1){const np=m(sus[0].price)+gap;if(np>0&&(d!==0||np%100===0)){sus[0].price=np/P;sus[0].fixed=true;gap=0}}
+    const big=out.items.filter(x=>x.maybe&&x.price>0&&!TOTW.test(x.name));
+    if(gap>tol&&big.length===1){const g=String(gap),o=String(m(big[0].price));let k=0;for(const ch of o)if(ch===g[k])k++;if(k===g.length&&g.length<o.length){big[0].price=gap/P;big[0].maybe=undefined;big[0].fixed=true;gap=0}}
+    const its=out.items.filter(x=>x.li!=null&&!x.maybe);
+    if(gap>tol&&its.length&&out.loose){
+      const lo=Math.min(...its.map(x=>x.li))-2,hi=Math.max(...its.map(x=>x.li)),c=out.loose.filter(n=>n.li>=lo&&n.li<=hi&&!/\d/.test(n.name)&&!/descr|amount|\bqty\b|\bitem|price|harga|jumlah|server|served|table|cashier|kasir|meja|tamu|\bpax\b|guest|\bjl\b|jalan|street|road/i.test(n.name));
+      if(c.length===1&&(d!==0||gap%100===0))out.items=out.items.concat([{name:c[0].name.slice(0,48),price:gap/P,li:c[0].li,fixed:true}]).sort((a,b)=>a.li-b.li);
+    }
+  }
   const r=finishCharges(out,d);
   if(r.total)r.items=r.items.filter(x=>!(x.price>0&&Math.abs(x.price-r.total)<0.005));
+  if(r.subtotal>0&&r.total>0&&r.service_pct!=null&&r.tax_pct!=null&&!r.items.some(x=>x.fixed)){
+    const sum=r.items.filter(x=>!x.maybe).reduce((a,x)=>a+m(x.price),0),sv=Math.round(sum*r.service_pct/100),est=sum+sv+Math.round((sum+(r.tax_on_service?sv:0))*r.tax_pct/100);
+    if(Math.abs(sum-m(r.subtotal))>tol&&Math.abs(est-m(r.total))<=Math.max(tol,Math.round(m(r.total)*.001)))r.subtotal=sum/P;
+  }
   return r;
+}
+function scanFit(r,d){
+  if(r.items.some(x=>x.fixed))return 1;
+  const P=Math.pow(10,d),m=x=>Math.round(x*P),sum=r.items.filter(x=>!x.maybe).reduce((a,x)=>a+m(x.price),0),tol=Math.max(1,Math.round(.01*P));
+  if(r.subtotal>0)return Math.abs(sum-m(r.subtotal))<=tol?0:Math.abs(sum-m(r.subtotal));
+  if(r.total>0&&r.service_pct!=null&&r.tax_pct!=null){const sv=Math.round(sum*r.service_pct/100),est=sum+sv+Math.round((sum+(r.tax_on_service?sv:0))*r.tax_pct/100);const e=Math.abs(est-m(r.total));return e<=Math.max(tol,Math.round(m(r.total)*.005))?0:e}
+  return Infinity;
+}
+function mergeScans(a,b,d){
+  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P));
+  const subs=[a.raw.subtotal,b.raw.subtotal,a.subtotal,b.subtotal].filter((x,i,A)=>x>0&&A.indexOf(x)===i),sumOf=r=>r.raw.items.filter(x=>!x.maybe&&!(r.raw.subtotal&&x.price>r.raw.subtotal*1.001)).reduce((s,x)=>s+m(x.price),0);
+  const tot=a.total||b.total,sp=a.service_pct!=null?a.service_pct:b.service_pct,tp=a.tax_pct!=null?a.tax_pct:b.tax_pct,comp=a.tax_on_service!=null?a.tax_on_service:b.tax_on_service;
+  if(subs.length>1&&tot>0&&sp!=null&&tp!=null){const est=x=>{const v=m(x),sv=Math.round(v*sp/100);return v+sv+Math.round((v+(comp?sv:0))*tp/100)},good=subs.filter(x=>Math.abs(est(x)-m(tot))<=Math.max(tol,Math.round(m(tot)*.001)));if(good.length)subs.splice(0,subs.length,...good)}
+  let best=null;
+  for(const r of [a,b])for(const sub of (subs.length?subs:[null])){const f=sub?Math.abs(sumOf(r)-m(sub))+(r.raw.items.length?0:1e12):scanFit(r,d);if(!best||f<best.f||(f===best.f&&r.items.length>best.r.items.length))best={r,sub,f}}
+  const src=best.r,other=src===a?b:a;
+  const raw=JSON.parse(JSON.stringify(src.raw));
+  for(const k in other.raw){if(k!=='items'&&(raw[k]==null||raw[k]===false))raw[k]=other.raw[k]}
+  if(best.sub)raw.subtotal=best.sub;
+  if(best.sub&&best.f>tol){
+    const key=n=>String(n).toLowerCase().replace(/[^a-z]/g,'').slice(0,8),target=m(best.sub);
+    const pool=other.raw.items.slice(),cur=()=>raw.items.filter(x=>!x.maybe&&x.price>0&&x.price<=best.sub*1.001).reduce((s,x)=>s+m(x.price),0);
+    raw.items.forEach(x=>{if(x.maybe)return;const j=pool.findIndex(y=>key(y.name)===key(x.name)&&y.price!==x.price&&y.price>0);if(j<0)return;const gap=Math.abs(cur()-target),alt=Math.abs(cur()-m(x.price)+m(pool[j].price)-target);if(alt<gap){x.price=pool[j].price;x.fixed=true;pool.splice(j,1)}});
+    if(Math.abs(cur()-target)>tol){const miss=target-cur(),j=pool.findIndex(y=>y.price>0&&Math.abs(m(y.price)-miss)<=tol&&!raw.items.some(x=>key(x.name)===key(y.name)&&x.price===y.price));if(j>=0)raw.items.push(Object.assign({},pool[j],{fixed:true}))}
+  }
+  const r=finalizeScan(JSON.parse(JSON.stringify(raw)),d);r.raw=raw;return r;
+}
+function binarize(px,W,H){
+  const g=new Float32Array(W*H);
+  for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=0.299*px[j]+0.587*px[j+1]+0.114*px[j+2];
+  const I=new Float64Array((W+1)*(H+1));
+  for(let y=1;y<=H;y++){let row=0;for(let x=1;x<=W;x++){row+=g[(y-1)*W+x-1];I[y*(W+1)+x]=I[(y-1)*(W+1)+x]+row}}
+  const r=Math.max(8,Math.round(Math.max(W,H)*0.02));
+  for(let y=0;y<H;y++){const ya=Math.max(0,y-r),yb=Math.min(H,y+r+1);
+    for(let x=0;x<W;x++){const xa=Math.max(0,x-r),xb=Math.min(W,x+r+1);
+      const mean=(I[yb*(W+1)+xb]-I[ya*(W+1)+xb]-I[yb*(W+1)+xa]+I[ya*(W+1)+xa])/((yb-ya)*(xb-xa));
+      const v=g[y*W+x]<mean*0.85?0:255,j=(y*W+x)*4;px[j]=px[j+1]=px[j+2]=v;px[j+3]=255}}
+  return px;
 }
 /* PURE END */
 
@@ -1433,6 +1530,24 @@ function shrink(file,max){
     img.src=url;
   });
 }
+function skewOf(img){
+  const k=Math.min(1,600/Math.max(img.width,img.height)),W=Math.max(1,Math.round(img.width*k)),H=Math.max(1,Math.round(img.height*k)),c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d');x.drawImage(img,0,0,W,H);const px=binarize(x.getImageData(0,0,W,H).data,W,H),pts=[];
+  for(let y=0;y<H;y+=1)for(let i=0;i<W;i+=1)if(px[(y*W+i)*4]===0)pts.push(i-W/2,y-H/2);
+  if(pts.length<200)return 0;
+  let best=0,bs=-1;const n=Math.ceil(Math.hypot(W,H))+2;
+  for(let d=-6;d<=6;d+=0.5){const a=d*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a),bins=new Float64Array(n);for(let j=0;j<pts.length;j+=2){const yy=Math.round(pts[j+1]*cs-pts[j]*sn+n/2);bins[yy]++}let sc=0;for(let j=0;j<n;j++)sc+=bins[j]*bins[j];if(sc>bs*1.002){bs=sc;best=a}}
+  return Math.abs(best)<0.6*Math.PI/180?0:best;
+}
+function prepBlob(file,flat){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{const k=Math.min(2,2200/Math.max(img.width,img.height)),W0=Math.round(img.width*k),H0=Math.round(img.height*k),a=flat?0:skewOf(img);URL.revokeObjectURL(url);
+      const cs=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),W=Math.round(W0*cs+H0*sn),H=Math.round(W0*sn+H0*cs),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';x.translate(W/2,H/2);x.rotate(-a);x.drawImage(img,-W0/2,-H0/2,W0,H0);x.setTransform(1,0,0,1,0,0);const id=x.getImageData(0,0,W,H);binarize(id.data,W,H);x.putImageData(id,0,0);c.toBlob(b=>{if(!b)return rej(new Error('That photo could not be prepared.'));b.tilt=a;res(b)},'image/png')};
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('That file could not be opened as an image.'))};
+    img.src=url;
+  });
+}
 function parseJSON(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('');return JSON.parse(t.slice(a,b+1))}
 const PROMPT=`You read restaurant receipts. Look at the attached photo and return ONLY a JSON object, no other text, in this shape:
 {"currency":"ISO 4217 code or null","items":[{"name":"short item name","price":12.5}],"subtotal":100,"service_pct":10,"service_amount":10,"tax_pct":9,"tax_amount":9.9,"tax_inclusive":false,"charges_combined":false,"total":119.9}
@@ -1465,15 +1580,23 @@ async function scan(file){
       const r=await s(PROMPT,{images:[blob],signal:job.ctl.signal});
       res=parseJSON(r.text||'');{const c=typeof res.currency==='string'&&/^[A-Z]{3}$/i.test(res.currency)?res.currency.toUpperCase():B.currency;res=finishCharges(res,decimals(c))}
     }else{
-      const blob=await shrink(file,2000);
+      const blob=await prepBlob(file),d=decimals(B.currency);
       await loadTess();if(job.cancel)return;
       const w=await window.Tesseract.createWorker('eng',1,{logger:m=>{const el=$('#scanStage');if(el&&m.status==='recognizing text'){el.dataset.pct=1;el.textContent=`Reading text, ${Math.round(m.progress*100)}%`}}});
       job.worker=w;if(job.cancel){w.terminate();return}
-      const out=await w.recognize(blob);w.terminate();job.worker=null;
-      res=parseReceiptText(out.data.text,decimals(B.currency));res.local=true;
+      if(w.setParameters)await w.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
+      const outA=await w.recognize(blob);if(job.cancel){w.terminate();return}
+      res=parseReceiptText(outA.data.text,d);
+      if(scanFit(res,d)!==0){/* filled-in or mismatched prices get a second read */
+        const el=$('#scanStage');if(el){el.dataset.pct=1;el.textContent='Taking a second look'}
+        const plain=await shrink(file,2000);const outB=await w.recognize(plain);if(job.cancel){w.terminate();return}
+        res=mergeScans(res,parseReceiptText(outB.data.text,d),d);
+        if(scanFit(res,d)!==0&&blob.tilt){const flat=await prepBlob(file,true);const outC=await w.recognize(flat);if(job.cancel){w.terminate();return}res=mergeScans(res,parseReceiptText(outC.data.text,d),d)}
+      }
+      w.terminate();job.worker=null;res.local=true;
     }
     if(job.cancel)return;
-    const items=(Array.isArray(res.items)?res.items:[]).map(x=>({name:String(x&&x.name||'').replace(/\s+/g,' ').trim().slice(0,48),price:Number(x&&x.price),on:!(x&&x.maybe)})).filter(x=>x.name&&isFinite(x.price)&&x.price!==0);
+    const items=(Array.isArray(res.items)?res.items:[]).map(x=>({name:String(x&&x.name||'').replace(/\s+/g,' ').trim().slice(0,48),price:Number(x&&x.price),on:!(x&&x.maybe),fixed:!!(x&&x.fixed)})).filter(x=>x.name&&isFinite(x.price)&&x.price!==0);
     clearInterval(stageT);
     if(!items.length){scanView(`<div class="rv"><b>No items found in that photo.</b><span>Try a sharp, straight-on shot with the whole receipt in frame, or add items by hand.</span><div class="rv-act"><button type="button" class="btn ghost sm" data-scan="close">Close</button></div></div>`,true);return}
     const n=v=>v==null||v===''||!isFinite(+v)?null:+v;
@@ -1506,14 +1629,15 @@ function renderReview(animate){
   else if(!D.none){if(D.svc!=null&&!(D.incl&&!D.svc))set.push(`service charge to ${D.svc}%`);if(D.tax!=null&&!D.incl)set.push(`tax to ${D.tax}%${D.compound?', charged on the service charge too':''}`)}
   if(disc)set.push(`a discount of ${fmt(disc,cur)}`);
   const html=`<div class="rv"><div class="rv-h"><b>Found ${D.items.length} line${D.items.length>1?'s':''}</b><span class="sub">${D.local?'Read on this device, so double-check the prices. ':''}Untick anything that isn't an item.</span></div>
-    <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}</label><input class="rvp" data-rvp="${i}" inputmode="decimal" aria-label="Price of ${esc(x.name)}" value="${esc((x.price<0?'-':'')+fmtInput(Math.abs(m(x.price)),cur))}"></li>`).join('')}</ul>
-    ${lead?`<span class="sub">${lead}</span>`:''}${set.length?`<span class="sub">This will also set ${set.join(', and ')}.</span>`:''}${chk}
+    <ul class="rvl">${D.items.map((x,i)=>`<li class="${x.on?'':'off'}${x.fixed?' fx':''}"><input type="checkbox" id="rv-${i}" data-rv="${i}"${x.on?' checked':''}><label for="rv-${i}">${esc(x.name)}${x.price<0?'<span class="tag">discount</span>':''}${x.fixed?'<span class="tag">check price</span>':''}</label><input class="rvp" data-rvp="${i}" inputmode="decimal" aria-label="Price of ${esc(x.name)}" value="${esc((x.price<0?'-':'')+fmtInput(Math.abs(m(x.price)),cur))}"></li>`).join('')}</ul>
+    ${D.items.some(x=>x.fixed)?'<span class="sub">A price was hard to read, so it was worked out from the receipt subtotal. Lines marked "check price" are worth a glance.</span>':''}${lead?`<span class="sub">${lead}</span>`:''}${set.length?`<span class="sub">This will also set ${set.join(', and ')}.</span>`:''}${chk}
     <div class="rv-act"><button type="button" class="btn" data-scan="add"${pos.length?'':' disabled'}>Add ${pos.length} item${pos.length===1?'':'s'}</button>${B.items.length?'<button type="button" class="btn ghost" data-scan="replace">Replace current items</button>':''}<button type="button" class="btn ghost" data-scan="close">Discard</button></div></div>`;
   if(animate)scanView(html);else{$('#scanArea').innerHTML=html}
+  if(animate){const l=$('#scanArea .rvl'),f=$('#scanArea .rvl li.fx');if(l&&f){const dy=f.getBoundingClientRect().top-l.getBoundingClientRect().top;if(dy+f.offsetHeight>l.clientHeight)l.scrollTop+=dy-l.clientHeight/2+f.offsetHeight/2}}
 }
 $('#scanArea').addEventListener('change',e=>{
   const pi=e.target.dataset&&e.target.dataset.rvp;
-  if(pi!=null&&scanData){const x=scanData.items[+pi],cur=scanData.currency&&/^[A-Z]{3}$/.test(scanData.currency)?scanData.currency:B.currency,d=decimals(cur),v=toMinor(e.target.value,d);if(v){x.price=(x.price<0||/^\s*-/.test(e.target.value)?-1:1)*v/Math.pow(10,d)}renderReview(false);const f=$(`#scanArea [data-rvp="${pi}"]`);return}
+  if(pi!=null&&scanData){const x=scanData.items[+pi],cur=scanData.currency&&/^[A-Z]{3}$/.test(scanData.currency)?scanData.currency:B.currency,d=decimals(cur),v=toMinor(e.target.value,d);if(v){x.fixed=false;x.price=(x.price<0||/^\s*-/.test(e.target.value)?-1:1)*v/Math.pow(10,d)}renderReview(false);const f=$(`#scanArea [data-rvp="${pi}"]`);return}
   const i=e.target.dataset&&e.target.dataset.rv;if(i==null||!scanData)return;
   scanData.items[+i].on=e.target.checked;renderReview(false);const c=$('#rv-'+i);c&&c.focus();
 });
