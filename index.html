@@ -225,7 +225,7 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
     <div class="presets" id="presets"></div>
     <div class="cgrid">
       <label class="fld" for="svc">Service<span class="pctin"><input class="in" id="svc" inputmode="decimal" placeholder="0"></span></label>
-      <label class="fld" for="tax">Tax (PB1, GST)<span class="pctin"><input class="in" id="tax" inputmode="decimal" placeholder="0"></span></label>
+      <label class="fld" for="tax"><span id="taxLbl">Tax</span><span class="pctin"><input class="in" id="tax" inputmode="decimal" placeholder="0"></span></label>
       <label class="fld" for="tip">Tip<span class="pctin"><input class="in" id="tip" inputmode="decimal" placeholder="0"></span></label>
     </div>
     <label class="swrow" for="compound"><input type="checkbox" class="sw" id="compound"><span>Tax is charged on the service charge too</span></label>
@@ -259,6 +259,13 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 <section class="panel" id="p2" aria-labelledby="t2" hidden>
 <style>
 .stage,.pickwrap,.picker,.alist{min-width:0}
+.modebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.modebar .seg button{min-width:88px;padding:8px 12px}
+.modebar .sub{font-size:13px}
+.evenbox{display:grid;gap:12px;margin-bottom:12px}
+.evenbox .eb-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.evenbox .eb-h b{font-size:17px}
+.evenbox .eb-act{display:flex;gap:8px;flex-wrap:wrap}
 .pickwrap{position:sticky;top:var(--hh,118px);z-index:6;background:var(--bg);padding:4px 0 10px;margin:0 -2px}
 .picker{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:none}
 .picker::-webkit-scrollbar{display:none}
@@ -298,6 +305,8 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
   <div class="lead"><h1 id="t2">Who had what?</h1><p>Pick a person, then tap everything they had. Shared dishes split automatically.</p></div>
   <div id="assignEmpty" class="card emptycard" hidden><span>Add people first, then tap the items each person had.</span><button type="button" class="btn soft sm" data-go="1">Add people</button></div>
   <div id="assignMain" class="panel">
+    <div class="modebar"><div class="seg" id="modeSeg" role="group" aria-label="How to split this bill"><button type="button" data-mode="item">By item</button><button type="button" data-mode="even">Equally</button></div><span class="sub" id="modeNote"></span></div>
+    <div id="evenBox" class="card evenbox" hidden></div>
     <div class="pickwrap"><div class="picker" id="picker" role="group" aria-label="Assign items to"></div><div id="aProg" class="aprog"></div></div>
     <ul class="alist" id="assignList"></ul>
   </div>
@@ -521,7 +530,9 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 .appear{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--line)}
 .qf{display:grid;gap:14px}
 .qamt{display:flex;gap:6px}
-.qamt select{width:auto;flex:none;font-weight:600}
+.qamt select{width:6.4em;flex:none;font-weight:600;text-overflow:ellipsis}
+select.in{max-width:100%;min-width:0;text-overflow:ellipsis}
+.fxsel{width:8.5em!important;flex:none}
 .qamt input{flex:1;text-align:right;font-variant-numeric:tabular-nums}
 .qerr{color:var(--danger);font-size:14px;margin:0;min-height:1em}
 .qerr:empty{display:none}
@@ -546,15 +557,18 @@ h2{font:600 17px/1.25 var(--display);margin:0;letter-spacing:-.01em}
 <script>
 /* PURE START */
 const HUES=[12,205,150,280,40,330,95,180,250,60,120,300];
-const DEC={IDR:0,VND:0,KRW:0,JPY:0,CLP:0,ISK:0,HUF:0,TWD:0};
+const DEC={IDR:0,VND:0,KRW:0,JPY:0,CLP:0,ISK:0,HUF:0,TWD:0,KHR:0,LAK:0,MMK:0,UZS:0,IRR:0,COP:0,PYG:0,UGX:0,MNT:0,KZT:0};
 function decimals(c){if(c in DEC)return DEC[c];try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).resolvedOptions().maximumFractionDigits}catch(e){return 2}}
 function toMinor(str,d){
   let s=String(str==null?'':str).trim().toLowerCase().replace(/\s+/g,'');
-  let mult=1;const m=s.match(/(k|rb|ribu|jt|juta)$/);
-  if(m){mult=(m[1]==='jt'||m[1]==='juta')?1e6:1e3;s=s.slice(0,-m[1].length)}
+  let mult=1;const m=s.match(/(k|rb|ribu|jt|juta|m|mil|mn|tr|triệu|trieu|lakh|lac|cr|crore|man|万|만|千|천)$/);
+  if(m){mult={k:1e3,rb:1e3,ribu:1e3,'千':1e3,'천':1e3,jt:1e6,juta:1e6,m:1e6,mil:1e6,mn:1e6,tr:1e6,'triệu':1e6,trieu:1e6,lakh:1e5,lac:1e5,cr:1e7,crore:1e7,man:1e4,'万':1e4,'만':1e4}[m[1]];s=s.slice(0,-m[1].length)}
   s=s.replace(/[^\d.,]/g,'');if(!s)return 0;
+  const lastSep=Math.max(s.lastIndexOf('.'),s.lastIndexOf(','));
   if(d===0&&mult===1)s=s.replace(/[.,](?=\d{3}(?:[.,]|$))/g,'').replace(',','.');
+  else if(s.indexOf('.')>=0&&s.indexOf(',')>=0)s=s.slice(0,lastSep).replace(/[.,]/g,'')+'.'+s.slice(lastSep+1);
   else if(s.indexOf('.')<0&&/,\d{1,2}$/.test(s))s=s.replace(',','.');
+  else if(s.indexOf(',')<0&&/^\d{1,3}(\.\d{3}){2,}$/.test(s))s=s.replace(/\./g,'');
   else s=s.replace(/,/g,'');
   const v=parseFloat(s)*mult;
   return isFinite(v)&&v>0?Math.round(v*Math.pow(10,d)):0;
@@ -583,7 +597,12 @@ function compute(B){
   const ids=B.people.map(p=>p.id);
   const P=B.people.map(p=>({id:p.id,name:p.name,h:p.h,lines:[],sub:0}));
   let assigned=0,all=0,unSum=0;const un=[];
-  B.items.forEach((it,k)=>{
+  if(B.split==='even'){
+    const ev=B.even||{},w=ids.map(id=>ev[id]==null?1:Math.max(0,Math.min(99,Math.round(+ev[id])||0))),W=w.reduce((a,b)=>a+b,0);
+    B.items.forEach(it=>{const price=toMinor(it.price,d);if(price)all+=price});
+    if(W&&all){alloc(all,w).forEach((amt,i)=>{if(w[i]>0){P[i].lines.push({name:'Equal share',amount:amt,w:w[i],W});P[i].sub+=amt}});assigned=all}
+    else if(all){un.push({id:'*',name:'the whole bill',price:all});unSum=all}
+  }else B.items.forEach((it,k)=>{
     const price=toMinor(it.price,d); if(!price) return;
     all+=price;
     const w=ids.map(id=>Math.max(0,+((it.shares||{})[id])||0));
@@ -653,23 +672,33 @@ function finishCharges(o,d){
   if(tot==null&&num(o.subtotal)>0&&(comb||svA||txA))tot=(sub+(o.combined?comb:(svA||0)+(txA||0)))/P;
   if(tot!=null)o.total=tot;
   const tol=Math.max(1,Math.round(.02*P));
-  if(tot>0&&Math.abs(m(tot)-(pos-neg))<=tol){if(o.service_pct==null&&o.tax_pct==null)o.no_charges=true;if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}
+  if(tot>0&&Math.abs(m(tot)-(pos-neg))<=tol){if(o.service_pct==null&&o.tax_pct==null)o.no_charges=true;else{if(o.tax_pct>0)o.tax_inclusive=true;if(o.service_pct>0)o.service_inclusive=true}o.service_pct=0;o.tax_pct=0}
   if(o.service_pct==null&&o.tax_pct==null&&!o.tax_inclusive&&tot>0&&sub>0&&m(tot)>sub+tol){const p=exact(m(tot)-sub,sub);if(p!=null){o.service_pct=0;o.tax_pct=p;o.tax_on_service=false;o.combined=true;o.inferred=true}}
   if(tot>0&&sub>0&&((o.service_pct==null)!==(o.tax_pct==null))){const sv=o.service_pct||0,tx=o.tax_pct||0,sA=Math.round(sub*sv/100),est=sub+sA+Math.round((sub+(o.tax_on_service?sA:0))*tx/100);if(Math.abs(est-m(tot))<=tol){if(o.service_pct==null)o.service_pct=0;if(o.tax_pct==null)o.tax_pct=0}}
   return o;
 }
-function parseReceiptText(text,d){
-  d=d==null?2:d;
+const WIDE=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+function letN(x){let n=0;for(const ch of String(x||''))if(WIDE.test(ch))n+=2;else if(/\p{L}/u.test(ch))n++;return n}
+function keyOf(n){return String(n).toLowerCase().replace(/[^\p{L}]/gu,'')}
+// how prices are written: smallest normal step and smallest believable price, in minor units
+function priceRule(cur,d){
+  if(d!==0)return {step:1,min:1};
+  return {IDR:{step:100,min:100},VND:{step:100,min:100},KRW:{step:10,min:100},JPY:{step:1,min:10},LAK:{step:100,min:100},KHR:{step:100,min:100},MMK:{step:10,min:10},UZS:{step:100,min:100}}[cur]||(cur?{step:1,min:1}:{step:100,min:100});
+}
+function parseReceiptText(text,d,cur){
+  d=d==null?2:d;const RULE=priceRule(cur,d);
   const out={items:[],names:[],subs:[],totals:[],service_pct:null,tax_pct:null,combined_pct:null,service_amount:null,tax_amount:null,combined_amount:null,tax_inclusive:false,service_inclusive:false,unread:false};
-  const SVC=/\bserv|\bsvc\b|s\/c|\bsrv\b|layanan/,TAX=/\bgst\b|\bvat\b|\btax|\bpb\s*1\b|\bpajak|\bppn\b/,INC=/\bincl|inclusive|included|termasuk/;
-  const TOT=/\b(?:sum|grand|net)?\s*total\b|amount\s*due|jumlah|\bto\s*pay\b/i,SUB=/sub\s*-?\s*tot/i;
+  const SVC=/\bserv|\bsvc\b|s\/c|\bsrv\b|layanan|gratuity|perkhidmatan|phí phục vụ|phi phuc vu|サービス料|サ-ビス料|봉사료|服务费|服務費|服務|加一|ค่าบริการ|bedienung|coperto|\bservizio/,TAX=/\bgst\b|\bvat\b|\btax|\bpb\s*1\b|\bpajak|\bppn\b|\bsst\b|\bhst\b|\bpst\b|\bqst\b|消費税|内税|外税|税|부가세|부가가치세|세금|增值税|ภาษี|thuế|thue|\bcukai|\bmwst|\biva\b|\btva\b|\bbtw\b|\bmoms\b/,INC=/\bincl|inclusive|included|termasuk|税込|内税|内消費税|うち消費税|\(内|込み|포함|含税|已含|bao gồm|đã gồm|\binkl|\bttc\b/;
+  const TOT=/\b(?:sum|grand|net)?\s*total\b|amount\s*due|jumlah|\bto\s*pay\b|合計|合计|総計|總計|总计|お会計|ご請求|합계|총액|결제금액|받을금액|應付|应付|รวมทั้งสิ้น|ยอดสุทธิ|ยอดรวม|tổng cộng|tong cong|tổng tiền|thanh toán|\btotaal|\bsumme|\bgesamt|\bmontant|\btotale|\bimporte/i,SUB=/sub\s*-?\s*tot|小計|小计|소계|tạm tính|tam tinh|zwischensumme|sous-total|subtotale/i;
   const CUR=x=>x.replace(/(^|[\s_:;.,'"`(])[_\W]*[IT1l|!][DO0][RA](?=\s?[\dIl|])/g,'$1IDR').replace(/IDR\s?[Il|!]1?(?=[\d.,])/g,'IDR1');
   const fixDigits=x=>x.replace(/([\dS][.,]) (\d{3})(?!\d)/g,'$1$2').replace(d>0?/(\d\.) (\d{2})(?![\d.,])/g:/$^/,'$1$2').replace(/[Il|](?=[.,]\d{3}(?!\d))/g,'1').replace(/(\d)[Oo](?=[\d.,]|$)/g,'$10').replace(/(\d[.,])[Oo]/g,'$10').replace(/[S$](?=[.,]\d{3}(?!\d))/g,'5').replace(/(\d)S(?=\d)/g,'$15').replace(/(Rp\.?|IDR|\$)\s?([SO])(?=[\d.,])/gi,(_,c,x)=>c+(x.toUpperCase()==='S'?'5':'0'));
   const CODE=/^(?:\S{1,4}\s+){0,2}?[^\sA-Za-z0-9]?[A-Z]{1,4}(?=(?:[0-9A-Za-z|]*?\d){3})[0-9A-Za-z|]{4,}\s+/;
-  const clean=x=>x.replace(/\s+(?:R[pn]|Re|IDR)\S{0,4}$/i,'').replace(/^[^A-Za-z0-9(]+/,'').replace(CODE,'').replace(/^(?:(?:[^A-Za-z0-9(\s]+|[A-Za-z])\s+)+(?=\S{2,})/,'').replace(/^[A-Z]{2}\s+(?=[a-z])/,'').replace(/[.\-_:*$=|§]+$/,'').trim();
-  const itemOK=v=>d!==0||(v%100===0&&v<=1e8);
+  const clean=x=>x.replace(/\s+(?:R[pn]|Re|IDR)\S{0,4}$/i,'').replace(/[\s¥￥₩฿₫€£₱₹円원元đ]+$/u,'').replace(/^[^\p{L}\p{N}(]+/u,'').replace(CODE,'').replace(/^(?:(?:[^\p{L}\p{N}(\s]+|[A-Za-z])\s+)+(?=\S{2,})/u,'').replace(/^[A-Z]{2}\s+(?=[a-z])/,'').replace(/[.\-_:*$=|§]+$/,'').trim();
+  const itemOK=v=>d!==0||(v%RULE.step===0&&v<=1e9);
+  const DT=/\d{1,2}:\d{2}(?::\d{2})?\b|\d{4}\s?[年\/.\-]\s?\d{1,2}\s?[月\/.\-]\s?\d{1,2}|\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/;
+  const SKIP2=/預り|預かり|お預|お釣|釣銭|対象|税抜|공급가액|과세|면세|taxable|tax base|\bdpp\b|rückgeld|ruckgeld|gegeben|\bbar\b|現金|クレジット|カード|받은|거스름|현금|카드|找零|现金|現金|เงินทอน|เงินสด|tiền mặt|tiền thối|tien mat|wechselgeld|bargeld|rendu|espèces|resto|cambio|efectivo/i;
   const SKIP=/(sub\s*-?\s*total|total|jumlah|gst|vat|ppn|pb\s*1|pajak|\btax|service|svc|s\/c|srv|layanan|rounding|pembulatan|round\s*adj|change|kembali|cash|tunai|visa|master|amex|nets|paynow|grabpay|qris|gopay|ovo|dana|debit|kredit|card|kartu|balance|amount|due|bayar|\btip|payment|paid|tender|table|meja|pax|receipt|invoice|struk|cashier|kasir|printed|tel\b|telp|phone|npwp|instagram)/i;
-  const TOK=/(-)?(?:IDR|RP\.?|S\$|US\$|\$|RM)?\s?(\d[\d.,]*\d|\d)(-)?/gi;
+  const TOK=/(-)?(?:IDR|RP\.?|S\$|US\$|HK\$|NT\$|A\$|NZ\$|C\$|CN¥|RMB|\$|RM|¥|￥|\\|₩|฿|₫|€|£|₱|₹|₭|៛|Rs\.?|THB|MYR|SGD|USD|EUR|PHP|VND|JPY|KRW|HKD|TWD)?\s?(\d[\d.,]*\d|\d)(-)?/gi;
   const priceOf=raw=>{
     let t=raw;
     if(d===0){
@@ -677,7 +706,7 @@ function parseReceiptText(text,d){
       if(/^\d{1,3}[.,]\d{2}$/.test(t))return Math.round(parseFloat(t.replace(',','.'))*1000);
       if(/^\d{4,6}([.,]\d{3})+$/.test(t))t=t.replace(/[.,]/g,'');
       if(!/^(\d{1,3}([.,]\d{3})+|\d+)$/.test(t))return null;
-      const v=parseInt(t.replace(/[.,]/g,''),10);return v>=100?v:null;
+      const v=parseInt(t.replace(/[.,]/g,''),10);return v>=RULE.min?v:null;
     }
     if(/^\d{1,4}\.\d{2}0$/.test(t))t=t.slice(0,-1);
     if(/^\d{1,3}(,\d{3})+\.\d{2}$/.test(t))return parseFloat(t.replace(/,/g,''));
@@ -688,8 +717,8 @@ function parseReceiptText(text,d){
   const tots=[],lone=[],labels=[];let chg=Infinity;out.nums=[];
   const setAmt=(k,v,li)=>{if(out[k]==null){out[k]=v;chg=Math.min(chg,li);return true}return false};
   String(text||'').split(/\r?\n/).forEach((raw,li)=>{
-    const line=fixDigits(CUR(raw.replace(/\s+/g,' ').trim()));if(!line)return;
-    const lower=line.toLowerCase(),isS=SVC.test(lower),isT=TAX.test(lower)||isS&&/\bt[aeiou][xk]\b/.test(lower),inc=INC.test(lower);
+    const line=fixDigits((cur&&cur!=='IDR'?x=>x:CUR)(raw.replace(/\s+/g,' ').trim().replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu,'$1')));if(!line)return;
+    const lower=line.toLowerCase(),stx=/serv\w*\.?\s*tax|\bsst\b|cukai perkhidmatan/.test(lower),isS=SVC.test(lower)&&!stx,isT=stx||TAX.test(lower)||isS&&/\bt[aeiou][xk]\b/.test(lower),inc=INC.test(lower);
     if(inc&&isT)out.tax_inclusive=true;
     if(inc&&isS)out.service_inclusive=true;
     const pm=line.match(/(\d{1,2}(?:[.,]\d+)?)\s?%/);
@@ -703,26 +732,26 @@ function parseReceiptText(text,d){
       if(kind){labels.push({kind,li});return}
       if(inc)return;
       const nm=clean(line.replace(/\s+(?:R[pnre]|IDR|\$)\S{0,4}\s*\d[\d.,\s]*$/i,''));
-      if(nm.replace(/[^a-z]/gi,'').length>=3&&!SKIP.test(nm)&&!/\d{3,}/.test(nm)&&!/^(?:IDR|RP|SGD|USD|RM)\W*\d*$/i.test(nm))out.names.push({name:nm.slice(0,48),li,code:CODE.test(line.replace(/^[^A-Za-z0-9(]+/,''))||undefined});
+      if(letN(nm)>=3&&!SKIP.test(nm)&&!SKIP2.test(nm)&&!/\d{3,}/.test(nm)&&!/^(?:IDR|RP|SGD|USD|RM)\W*\d*$/i.test(nm))out.names.push({name:nm.slice(0,48),li,code:CODE.test(line.replace(/^[^\p{L}\p{N}(]+/u,''))||undefined});
       return;
     }
     const pre=line.slice(0,last.i),name=clean(pre);out.nums.push({v:val,li,lab:kind||(TOT.test(name)?'tot':SUB.test(name)?'sub':null)});
     if(kind==='sub'||SUB.test(name)){out.subs.push({v:val,li,ex:true});return}
     if(kind==='tot'||TOT.test(name)){tots.push({v:val,li});return}
     if(kind){setAmt(kind,val,li);return}
-    if(inc||SKIP.test(name))return;
-    if(name.replace(/[^a-z]/gi,'').length<3){
-      if(/^[\d\s\W_]{0,8}$/.test(pre)&&itemOK(val))lone.push({v:val,li});
+    if(inc||SKIP.test(name)||SKIP2.test(name)||DT.test(line))return;
+    if(letN(name)<3){
+      if(/^[\d\s\p{P}\p{S}_]{0,8}$/u.test(pre)&&itemOK(val))lone.push({v:val,li});
       return;
     }
-    const odd=!itemOK(val)||cut;if(!itemOK(val)&&!(d===0&&val<=1e8&&/^\d{1,3}(?:[.,]\d{3})+$/.test(last.m[2])))return;
+    const odd=!itemOK(val)||cut;if(!itemOK(val)&&!(d===0&&val<=1e9&&/^\d{1,3}(?:[.,]\d{3})+$/.test(last.m[2])))return;
     const neg=!!(last.m[1]||last.m[3])||/disc|diskon|promo|voucher|potongan|\bless\b/i.test(name);
-    const junk=/[£|\\{}<>~^@]/.test(name)||name.replace(/[^a-z]/gi,'').length/name.length<0.55;
+    const junk=/[|\\{}<>~^@]/.test(name)||letN(name)/name.length<0.55;
     const ds=line.slice(0,last.i+last.m[0].indexOf(last.m[2])),sus=odd||cut||/[A-Za-z&%#@§]$/.test(ds)&&!/(?:rp|r[enr]|idr|rm)$/i.test(ds)||undefined;
-    out.items.push({name:name.slice(0,48),price:neg?-val:val,maybe:junk||undefined,li,sus,odd:odd||undefined,code:CODE.test(line.replace(/^[^A-Za-z0-9(]+/,''))||undefined});
+    out.items.push({name:name.slice(0,48),price:neg?-val:val,maybe:junk||undefined,li,sus,odd:odd||undefined,code:CODE.test(line.replace(/^[^\p{L}\p{N}(]+/u,''))||undefined});
   });
   // prices that sit below the items: fill unpriced item lines first (column layout), then the labels in order
-  const left=lone.slice(),k0=n=>String(n).toLowerCase().replace(/[^a-z]/g,''),kn=new Set(out.items.map(x=>k0(x.name)));
+  const left=lone.slice(),k0=n=>keyOf(n),kn=new Set(out.items.map(x=>k0(x.name)));
   const inames=out.names.filter(n=>n.code||kn.has(k0(n.name))),lastI=Math.max(-1,...out.items.map(x=>x.li),...inames.map(n=>n.li));
   const tail=left.filter(p=>p.li>lastI).sort((a,b)=>a.li-b.li),open=labels.filter(l=>!l.used).sort((a,b)=>a.li-b.li);
   if(tail.length){
@@ -739,7 +768,7 @@ function parseReceiptText(text,d){
   tots.forEach(t=>{if(chg<Infinity&&t.li<chg)out.subs.push({v:t.v,li:t.li});else out.totals.push(t.v)});
   out.unread=labels.some(l=>l.open&&(l.kind==='tot'?!out.totals.length:out[l.kind.replace('amount','pct')]==null));
   // stray prices: pair with the most likely item name nearby
-  const key=n=>String(n).toLowerCase().replace(/[^a-z]/g,''),known=new Set(out.items.map(x=>key(x.name))),codes=new Set(out.items.concat(out.names).filter(x=>x.code).map(x=>key(x.name))),used=new Set();
+  const key=n=>keyOf(n),known=new Set(out.items.map(x=>key(x.name))),codes=new Set(out.items.concat(out.names).filter(x=>x.code).map(x=>key(x.name))),used=new Set();
   const endLi=Math.min(Infinity,...out.subs.map(x=>x.li),...tots.map(x=>x.li),...labels.filter(l=>l.kind==='sub'||l.kind==='tot').map(l=>l.li));
   left.forEach(p=>{
     if(p.li>endLi)return;
@@ -761,6 +790,7 @@ function parseReceiptText(text,d){
   });
   out.items.sort((a,b)=>a.li-b.li);
   out.names=out.names.filter((n,i)=>!used.has(i));
+  {const fi=out.items.length?out.items[0].li:Infinity,ends=[...out.subs.filter(x=>x.ex).map(x=>x.li),...tots.map(t=>t.li),...labels.map(l=>l.li),chg].filter(v=>v>fi&&isFinite(v)),cut=ends.length?Math.min(...ends):Infinity;out.items.forEach(x=>{if(x.li>cut&&x.price>0)x.maybe=true})}
   {const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P));
   if(out.nums&&out.service_pct==null&&out.tax_pct==null&&out.combined_pct==null&&!out.service_amount&&!out.tax_amount&&!out.combined_amount&&!out.tax_inclusive&&!out.service_inclusive&&out.items.length){
     const N=out.nums,first=Math.min(...out.items.map(x=>x.li));let hit=null;
@@ -773,6 +803,7 @@ function parseReceiptText(text,d){
     if(hit){out.subs=[{v:hit.a.v,li:hit.a.li,ex:true}];out.totals=[hit.c.v];out.tax_amount=hit.b.v;out.items=out.items.filter(x=>!hit.skip.includes(x.li))}
   }
   }
+  out.step=RULE.step;
   const raw=JSON.parse(JSON.stringify(out));
   const r=finalizeScan(out,d);r.raw=raw;return r;
 }
@@ -804,8 +835,9 @@ function resolveTotals(o,d){
   return {subtotal:best?best.s:null,total:best?best.t:null,ok:!!best&&best.s!=null&&(near(all(best.s),best.s)||best.t!=null&&!pctOnly&&amts>0&&near(best.s+amts,best.t))};
 }
 function finalizeScan(out,d){
+  const STEP=out.step||(d===0?100:1);
   const TOTW=/total|sum|jumlah|bayar|pay|tunai|cash|kembali|change|visa|master|card/i;
-  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P)),key=n=>String(n).toLowerCase().replace(/[^a-z]/g,'');
+  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P)),key=n=>keyOf(n);
   if(out.subs||out.totals){const R=resolveTotals(out,d);out.subtotal=R.subtotal;out.total=R.total;out.sub_ok=R.ok}
   if(out.subtotal)out.items.forEach(x=>{if(x.price>out.subtotal*1.001)x.maybe=true});
   const counts={};out.items.forEach(x=>{const k=key(x.name);counts[k]=(counts[k]||0)+1});
@@ -824,10 +856,10 @@ function finalizeScan(out,d){
     const its=out.items.filter(x=>x.li!=null&&!x.maybe);
     if(gap>tol&&its.length&&out.names&&!out.items.concat(out.names).some(x=>x.code)){
       const lo=Math.min(...its.map(x=>x.li))-2,hi=Math.max(...its.map(x=>x.li)),c=out.names.filter(n=>n.li>=lo&&n.li<=hi&&!out.items.some(y=>key(y.name)===key(n.name))&&!/\d/.test(n.name)&&!out.names.some(o=>o!==n&&lev(key(o.name),key(n.name))<=2)&&!/descr|amount|\bqty\b|\bitem|price|harga|jumlah|server|served|table|cashier|kasir|meja|tamu|\bpax\b|guest|\bjl\b|jalan|street|road/i.test(n.name));
-      if(c.length===1&&(d!==0||gap%100===0)&&c[0].name.replace(/[^a-z]/gi,'').length/c[0].name.length>=0.6){out.items=out.items.concat([{name:c[0].name.slice(0,48),price:gap/P,li:c[0].li,fixed:true}]).sort((a,b)=>a.li-b.li);gap=0}
+      if(c.length===1&&(gap%STEP===0)&&letN(c[0].name)/c[0].name.length>=0.6){out.items=out.items.concat([{name:c[0].name.slice(0,48),price:gap/P,li:c[0].li,fixed:true}]).sort((a,b)=>a.li-b.li);gap=0}
     }
     const maxP=out.items.filter(x=>!x.maybe).reduce((a,x)=>Math.max(a,m(x.price)),0);
-    if(Math.abs(gap)>tol&&Math.abs(gap)<=maxP&&sus.length===1){const np=m(sus[0].price)+gap;if(np>0&&(d!==0||np%100===0)&&susOK(sus[0],np)){sus[0].price=np/P;sus[0].fixed=true;gap=0}}
+    if(Math.abs(gap)>tol&&Math.abs(gap)<=maxP&&sus.length===1){const np=m(sus[0].price)+gap;if(np>0&&(np%STEP===0)&&susOK(sus[0],np)){sus[0].price=np/P;sus[0].fixed=true;gap=0}}
     const big=out.items.filter(x=>x.maybe&&x.price>0&&!TOTW.test(x.name));
     if(gap>tol&&big.length===1){const g=String(gap),o=String(m(big[0].price));let k=0;for(const ch of o)if(ch===g[k])k++;if(k===g.length&&g.length<o.length){big[0].price=gap/P;big[0].maybe=undefined;big[0].fixed=true;gap=0}}
   }
@@ -862,7 +894,7 @@ function scanFit(r,d){
   return e==null?Infinity:e;
 }
 function mergeScans(a,b,d){
-  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P)),key=n=>String(n).toLowerCase().replace(/[^a-z]/g,'').slice(0,8);
+  const P=Math.pow(10,d),m=x=>Math.round(x*P),tol=Math.max(1,Math.round(.01*P)),key=n=>keyOf(n).slice(0,8);
   const A=a.raw,B=b.raw,pool0=o=>o.items.filter(x=>!x.maybe&&x.price>0);
   // combine the printed numbers from both reads, then decide the subtotal once
   const base=JSON.parse(JSON.stringify(A));
@@ -879,7 +911,7 @@ function mergeScans(a,b,d){
     raw.items.forEach(x=>{if(x.maybe)return;const j=pool.findIndex(y=>key(y.name)===key(x.name)&&y.price!==x.price&&y.price<=T);if(j<0)return;const gap=Math.abs(cur()-target),alt=Math.abs(cur()-m(x.price)+m(pool[j].price)-target);if(gap>tol&&alt<=tol){x.price=pool[j].price;x.fixed=true;pool.splice(j,1)}});
     const miss=target-cur();
     if(miss>tol){
-      const fk=n=>String(n).toLowerCase().replace(/[^a-z]/g,''),hk=raw.items.map(x=>fk(x.name)),has=k=>hk.some(h=>h===k||h.length>=4&&k.includes(h)||k.length>=4&&h.includes(k)||lev(h,k)<=2),c=pool.filter(y=>!has(fk(y.name))&&y.price<=T).slice(0,14);
+      const fk=n=>keyOf(n),hk=raw.items.map(x=>fk(x.name)),has=k=>hk.some(h=>h===k||h.length>=4&&k.includes(h)||k.length>=4&&h.includes(k)||lev(h,k)<=2),c=pool.filter(y=>!has(fk(y.name))&&y.price<=T).slice(0,14);
       const sx=raw.items.filter(x=>x.sus&&!x.maybe&&x.price>0);
       let pick=null,bestRem=Infinity;for(let s=1;s<(1<<c.length);s++){let t=0;for(let i=0;i<c.length;i++)if(s&(1<<i))t+=m(c[i].price);const rem=miss-t,ok=Math.abs(rem)<=tol?0:rem>0&&sx.length===1&&susOK(sx[0],m(sx[0].price)+rem)?rem:Infinity;if(ok<bestRem){bestRem=ok;pick=c.filter((_,i)=>s&(1<<i))}}
       if(pick){const ord=other.items.slice().sort((p,q)=>p.li-q.li),add=pick.map((y,n)=>{const prev=ord.filter(z=>z.li<y.li&&keysIn.has(key(z.name))).pop(),anchor=prev?raw.items.filter(x=>key(x.name)===key(prev.name)).pop():null;return Object.assign({},y,{li:anchor?anchor.li+.01*(n+1):(raw.items[0]?raw.items[0].li-1+.01*n:y.li)})});raw.items=raw.items.concat(add).sort((p,q)=>p.li-q.li)}
@@ -907,7 +939,9 @@ const reduced=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').mat
 const nid=()=>Math.random().toString(36).slice(2,10);
 const ini=n=>(String(n||'').trim()[0]||'?').toUpperCase();
 const KEY='billsplitter.v3',KEY2='billsplitter.v2',OLD='billsplitter.v1';
-const CURRENCIES=['IDR','SGD','USD','MYR','THB','EUR','GBP','AUD','JPY','KRW','HKD','INR','PHP','VND','CNY','TWD','NZD','CAD'];
+const CURRENCIES=['IDR','SGD','MYR','THB','VND','PHP','JPY','KRW','CNY','HKD','TWD','USD','EUR','GBP','AUD','NZD','CAD','INR','CHF','AED'];
+const CUR_NAME=(()=>{let dn=null;try{dn=new Intl.DisplayNames(['en'],{type:'currency'})}catch(e){}return c=>{try{const n=dn&&dn.of(c);return n&&n!==c?n:''}catch(e){return ''}}})();
+const ALL_CUR=(()=>{let l=[];try{l=Intl.supportedValuesOf('currency')}catch(e){}if(!l.length)l='AED ARS AUD BDT BGN BHD BND BRL CAD CHF CLP CNY COP CZK DKK EGP EUR FJD GBP HKD HUF IDR ILS INR ISK JOD JPY KES KHR KRW KWD KZT LAK LKR MAD MMK MNT MOP MVR MXN MYR NOK NPR NZD OMR PEN PHP PKR PLN QAR RON RSD SAR SEK SGD THB TRY TWD UAH USD UYU UZS VND ZAR'.split(' ');return l.filter(c=>/^[A-Z]{3}$/.test(c)&&!/^X(?!AF|OF|PF|CD)/.test(c)&&!CURRENCIES.includes(c)&&CUR_NAME(c))})();
 const INAPP=!!(window.claude&&typeof window.claude.use==='function');
 const ICONS={
 plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
@@ -940,15 +974,37 @@ function norm(b){
     id:SAFE.test(String(b.id||''))?String(b.id):nid(),name:String(b.name==null?'Bill':b.name).slice(0,40),
     currency:/^[A-Z]{3}$/.test(b.currency)?b.currency:'IDR',discType:b.discType==='pct'?'pct':'amt',
     svc:String(b.svc==null?'':b.svc).slice(0,8),tax:String(b.tax==null?'':b.tax).slice(0,8),tip:String(b.tip==null?'':b.tip).slice(0,8),disc:String(b.disc==null?'':b.disc).slice(0,20),
-    people,payer:fk(String(b.payer||'')),multi:!!b.multi,paid,fx,
+    people,payer:fk(String(b.payer||'')),multi:!!b.multi,paid,fx,split:b.split==='even'?'even':'',even:(()=>{const o={};if(b.even&&typeof b.even==='object')for(const k in b.even){const v=Math.round(+b.even[k]);if(isFinite(v)&&v>=0)o[fk(String(k))]=Math.min(99,v)}return o})(),
     items:(Array.isArray(b.items)?b.items:[]).filter(Boolean).map(it=>({id:SAFE.test(String(it.id||''))?String(it.id):nid(),name:String(it.name||'').slice(0,48),price:String(it.price==null?'':it.price).slice(0,20),shares:shares(it.shares)})),
     settled:b.settled&&typeof b.settled==='object'?b.settled:{}});
 }
-const PRESETS={IDR:[['Service 5% + PB1 10%','5','10',true],['Service 10% + PB1 10%','10','10',true],['PB1 10% only','0','10',false],['No charges','0','0',false]],SGD:[['SG restaurant: 10% + GST','10','9',true],['GST only','0','9',false],['No charges','0','0',false]]};
+const PRESETS={
+  IDR:[['Service 5% + PB1 10%','5','10',true],['Service 10% + PB1 10%','10','10',true],['PB1 10% only','0','10',false],['No charges','0','0',false]],
+  SGD:[['SG restaurant: 10% + GST','10','9',true],['GST only','0','9',false],['No charges','0','0',false]],
+  MYR:[['Service 10% + SST 6%','10','6',true],['SST 6% only','0','6',false],['No charges','0','0',false]],
+  THB:[['Service 10% + VAT 7%','10','7',true],['VAT 7% only','0','7',false],['No charges (VAT included)','0','0',false]],
+  VND:[['Service 5% + VAT 8%','5','8',true],['VAT 8% only','0','8',false],['VAT 10% only','0','10',false],['No charges (VAT included)','0','0',false]],
+  PHP:[['Service 10% (VAT included)','10','0',false],['No charges (VAT included)','0','0',false]],
+  JPY:[['Tax included (usual)','0','0',false],['Service 10%','10','0',false],['Service 10% + tax 10%','10','10',true],['Tax 10% on top','0','10',false]],
+  KRW:[['VAT included (usual)','0','0',false],['Service 10% + VAT 10%','10','10',true]],
+  CNY:[['No charges','0','0',false],['Service 10%','10','0',false],['Service 15%','15','0',false]],
+  HKD:[['Service 10%','10','0',false],['No charges','0','0',false]],
+  TWD:[['Service 10%','10','0',false],['No charges','0','0',false]],
+  MOP:[['Service 10%','10','0',false],['No charges','0','0',false]],
+  INR:[['GST 5%','0','5',false],['Service 10% + GST 5%','10','5',true],['No charges','0','0',false]],
+  AUD:[['GST included (usual)','0','0',false],['Weekend surcharge 10%','10','0',false],['Public holiday 15%','15','0',false]],
+  NZD:[['GST included (usual)','0','0',false],['Public holiday 15%','15','0',false]],
+  USD:[['Tip 20%','0','0',false,'20'],['Tip 18%','0','0',false,'18'],['Tax 8.875% + tip 20% (NYC)','0','8.875',false,'20'],['No charges','0','0',false,'0']],
+  CAD:[['Tip 18%','0','0',false,'18'],['GST 5% + tip 18%','0','5',false,'18'],['HST 13% + tip 18% (Ontario)','0','13',false,'18'],['No charges','0','0',false,'0']],
+  EUR:[['Service included (usual)','0','0',false,'0'],['Tip 10%','0','0',false,'10']],
+  GBP:[['Service 12.5%','12.5','0',false],['No service charge','0','0',false]],
+  AED:[['Service 10% + VAT 5%','10','5',true],['VAT 5% only','0','5',false],['No charges','0','0',false]]
+};
+const TAXNAME={IDR:'PB1',SGD:'GST',MYR:'SST',THB:'VAT',VND:'VAT',PHP:'VAT',JPY:'consumption tax',KRW:'VAT',CNY:'VAT',TWD:'VAT',INR:'GST',AUD:'GST',NZD:'GST',USD:'sales tax',CAD:'GST, HST',EUR:'VAT',GBP:'VAT',AED:'VAT',CHF:'VAT'};
 const presetsFor=c=>PRESETS[c]||[['No charges','0','0',false]];
-function defaultCharges(c){const p=presetsFor(c)[0];return {svc:p[1],tax:p[2],compound:p[3]}}
+function defaultCharges(c){const p=presetsFor(c)[0];return {svc:p[1],tax:p[2],compound:p[3],tip:p[4]}}
 function prefs(){const p=store.prefs=store.prefs||{};if(!p.currency)p.currency='IDR';if(p.home==null)p.home='SGD';p.charges=p.charges||{};p.rates=p.rates||{};return p}
-function rememberCharges(){prefs().charges[B.currency]={svc:B.svc,tax:B.tax,compound:!!B.compound}}
+function rememberCharges(){prefs().charges[B.currency]={svc:B.svc,tax:B.tax,compound:!!B.compound,tip:B.tip}}
 function parseRate(s,big){if(big===undefined)big=typeof B!=='undefined'&&B&&decimals(B.currency)===0;s=String(s==null?'':s).replace(/\s/g,'');if(big&&/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');else if(/^\d+,\d{1,2}$/.test(s))s=s.replace(',','.');else s=s.replace(/,/g,'');const v=parseFloat(s);return isFinite(v)&&v>0?v:0}
 function fmtRate(r){r=+r;if(!(r>0))return '';return r>=100?r.toLocaleString('en',{maximumFractionDigits:2}):r>=1?r.toLocaleString('en',{maximumFractionDigits:4}):String(+r.toPrecision(5))}
 function hueFor(list){const h=HUES.find(x=>!list.some(p=>p.h===x));return h==null?HUES[list.length%HUES.length]:h}
@@ -981,7 +1037,7 @@ function newTrip(name){const P=prefs(),t=normTrip({name:name||'Trip, '+today(),s
 function lastCur(t){const b=t.bills.slice().sort((a,c)=>c.created-a.created)[0];return b?b.currency:prefs().currency}
 function blank(t,kind){
   t=t||T;const cur=lastCur(t),ch=prefs().charges[cur]||defaultCharges(cur),now=Date.now(),q=kind==='quick';
-  const b=norm({name:(q?'Expense':'Bill')+', '+today(),created:now,updated:now,currency:cur,svc:q?'0':String(ch.svc),tax:q?'0':String(ch.tax),tip:'',compound:q?false:!!ch.compound});
+  const b=norm({name:(q?'Expense':'Bill')+', '+today(),created:now,updated:now,currency:cur,svc:q?'0':String(ch.svc),tax:q?'0':String(ch.tax),tip:q||ch.tip==null?'':String(ch.tip),compound:q?false:!!ch.compound});
   b.kind=q?'quick':'receipt';b.people=t.people.slice();b.payer=b.people[0]?b.people[0].id:'';ensureRate(t,cur);return b;
 }
 function sampleTrip(){
@@ -1053,7 +1109,7 @@ function syncAll(){
 }
 
 /* ---------- formatting and motion ---------- */
-const DOLLAR={SGD:'S$',USD:'US$',AUD:'A$',HKD:'HK$',NZD:'NZ$',CAD:'C$',TWD:'NT$'};
+const DOLLAR={SGD:'S$',USD:'US$',AUD:'A$',HKD:'HK$',NZD:'NZ$',CAD:'C$',TWD:'NT$',CNY:'CN¥',MOP:'MOP$',BND:'B$',FJD:'FJ$',MXN:'MX$',LKR:'Rs ',NPR:'Rs ',PKR:'Rs ',MVR:'Rf ',AED:'AED ',CHF:'CHF ',MMK:'K '};
 function fmt(minor,cur){
   cur=cur||(view==='bill'&&B?B.currency:tripSettle(T));const d=decimals(cur),v=minor/Math.pow(10,d);
   if(DOLLAR[cur])return (v<0?'-':'')+DOLLAR[cur]+Math.abs(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1071,7 +1127,7 @@ const rateLabel=()=>`${rateText(B.currency)}${pct(B.fx.fee)?`, plus ${pct(B.fx.f
 function rcConv(m){const c=cv(m);return c==null?'':`<div class="rc-cv">≈ ${fmtT(c)}<span class="sub">at ${esc(rateLabel())}</span></div>`}
 function xAmt(m){const c=cv(m);return c==null?`<span class="xamt">${fmt(m)}</span>`:`<span class="xamt">${fmtT(c)}</span><span class="sub">${fmt(m)}</span>`}
 const fmtDate=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
-function curOpts(val,withSame){const list=!val||CURRENCIES.includes(val)?CURRENCIES:[val].concat(CURRENCIES);return (withSame?'<option value="">Same as bill</option>':'')+list.map(c=>`<option value="${c}">${c}</option>`).join('')}
+function curOpts(val,withSame){const odd=val&&!CURRENCIES.includes(val)&&!ALL_CUR.includes(val)?[val]:[];return (withSame?'<option value="">Same as bill</option>':'')+`<optgroup label="Popular">${odd.concat(CURRENCIES).map(c=>`<option value="${c}">${c}</option>`).join('')}</optgroup><optgroup label="All currencies">${ALL_CUR.map(c=>`<option value="${c}">${c} · ${esc(CUR_NAME(c))}</option>`).join('')}</optgroup>`}
 const last={},raf={};
 function tweens(){
   $$('[data-tw]').forEach(el=>{
@@ -1126,13 +1182,14 @@ function renderNav(R){
     b.classList.toggle('ok',(i===2&&priced&&!R.un.length)||(i===3&&!!settled));
     b.classList.toggle('warnb',i===2&&R.un.length>0);
   });
+  {const l=$$('.st')[2].querySelector('span');if(l)l.textContent=B.split==='even'?'Split':'Assign'}
   $('#ind').style.transform=`translateX(${step*100}%)`;
 }
 function renderDock(R){
   {const el=$('#dkTotal');el.dataset.v=R.G.total;el.dataset.cur=B.currency;el.dataset.tw='dock:'+B.currency}
   const gc=cv(R.G.total);$('#dkSub').textContent=gc!=null?`Bill total · ≈ ${fmtT(gc)}`:`Bill total · ${B.items.length} item${B.items.length===1?'':'s'} · ${B.people.length} ${B.people.length===1?'person':'people'}`;
   $('#back').classList.toggle('gone',step===0);
-  $('#next').innerHTML=step<3?`${['Next: People','Next: Assign','Next: Settle up'][step]}${ic('right',18)}`:`${ic('left',18)}Back to trip`;
+  $('#next').innerHTML=step<3?`${['Next: People',B.split==='even'?'Next: Split':'Next: Assign','Next: Settle up'][step]}${ic('right',18)}`:`${ic('left',18)}Back to trip`;
 }
 function renderSide(R){
   const pc=R.total;
@@ -1154,7 +1211,7 @@ function renderItems(){
 function renderItemsMeta(R){$('#itemsMeta').innerHTML=B.items.length?`${B.items.length} item${B.items.length>1?'s':''} · <span data-tw="isum" data-v="${R.all}"></span>`:''}
 function renderPresets(){
   const ps=presetsFor(B.currency);
-  $('#presets').innerHTML=ps.map((p,i)=>{const on=pct(B.svc)===+p[1]&&pct(B.tax)===+p[2]&&(!(+p[1]&&+p[2])||!!B.compound===p[3])&&(+p[1]||+p[2]||!pct(B.tip));return `<button type="button" class="pill" data-pi="${i}" aria-pressed="${on}">${esc(p[0])}</button>`}).join('');
+  $('#presets').innerHTML=ps.map((p,i)=>{const on=!!(pct(B.svc)===+p[1]&&pct(B.tax)===+p[2]&&(!(+p[1]&&+p[2])||!!B.compound===p[3])&&(p[4]!=null?pct(B.tip)===+p[4]:(+p[1]||+p[2]||!pct(B.tip))));return `<button type="button" class="pill" data-pi="${i}" aria-pressed="${on}">${esc(p[0])}</button>`}).join('');
 }
 function renderCharges(){
   const set=(id,v)=>{const el=$('#'+id);if(document.activeElement!==el)el.value=v==null?'':v};
@@ -1162,6 +1219,7 @@ function renderCharges(){
   $('#compound').checked=!!B.compound;
   $$('#discSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dt===B.discType)));
   $('#discSeg [data-dt="amt"]').textContent=sym();
+  $('#taxLbl').textContent=TAXNAME[B.currency]?`Tax (${TAXNAME[B.currency]})`:'Tax';
   renderPresets();
 }
 function renderCurBar(){const a=$('#cur'),b=$('#fxTo'),S=tripSettle(T);a.innerHTML=curOpts(B.currency);a.value=B.currency;b.innerHTML=curOpts(S);b.value=S}
@@ -1203,6 +1261,11 @@ function renderAssign(R){
   const has=B.people.length>0;
   $('#assignEmpty').hidden=has;$('#assignMain').hidden=!has;
   if(!has)return;
+  const even=B.split==='even';
+  $$('#modeSeg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.mode==='even')===even)));
+  $('#modeNote').textContent=even?'Everyone pays the same share, tax and service included.':'Tap the items each person had.';
+  $('#evenBox').hidden=!even;$('.pickwrap').hidden=even;$('#assignList').hidden=even;
+  if(even){renderEven(R);return}
   if(pick!=='*'&&!B.people.some(p=>p.id===pick))pick=B.people[0].id;
   const tot={};R.people.forEach(p=>tot[p.id]=p.total);
   const pk=$('#picker'),sl=pk.scrollLeft;
@@ -1222,6 +1285,15 @@ function renderAssign(R){
   }).join('')||'<li class="empty">No items yet. <button type="button" class="link" data-go="0">Add items</button></li>';
   popKey='';
 }
+function renderEven(R){
+  const ev=B.even||{},w=id=>ev[id]==null?1:ev[id],tot={};R.people.forEach(p=>tot[p.id]=p.total);
+  const inn=B.people.filter(p=>w(p.id)>0),W=inn.reduce((a,p)=>a+w(p.id),0),uneven=inn.some(p=>w(p.id)!==w(inn[0].id));
+  const head=!W?'Nobody is in yet':uneven?`${W} shares between ${inn.length} ${inn.length===1?'person':'people'}`:`Split ${inn.length} way${inn.length===1?'':'s'}`;
+  const per=W&&!uneven?R.people.find(p=>w(p.id)>0):null;
+  $('#evenBox').innerHTML=`<div class="eb-h"><b>${head}</b>${per?`<span class="sub">${fmt(per.total)} each</span>`:''}</div>
+    <ul class="shl">${B.people.map(p=>{const n=w(p.id);return `<li class="${n?'on':''}">${avatar(p)}<span class="shn">${esc(p.name)}<span class="sub">${n?fmt(tot[p.id]||0)+(n>1?` · ${n} shares`:''):'Not sharing'}</span></span><span class="stepper"><button type="button" data-ed="${p.id}" aria-label="Fewer shares for ${esc(p.name)}"${n?'':' disabled'}>${ic('minus',16)}</button><output>${n}</output><button type="button" data-ei="${p.id}" aria-label="More shares for ${esc(p.name)}">${ic('plus',16)}</button></span></li>`}).join('')}</ul>
+    <div class="eb-act">${uneven||inn.length<B.people.length?'<button type="button" class="btn ghost sm" data-eall>Everyone, one share each</button>':''}<span class="sub">Use + if someone should pay double, for example a couple.</span></div>`;
+}
 function renderReceipt(R){
   const G=R.G,rows=[['Items',R.all]];
   if(G.disc)rows.push([B.discType==='pct'?`Discount ${pct(B.disc)}%`:'Discount',-G.disc]);
@@ -1232,7 +1304,7 @@ function renderReceipt(R){
   $('#rcpt').innerHTML=`<div class="rc-top"><span>${esc(B.name)}</span><span>${date}</span></div>
     <div class="rc-total" data-tw="rc" data-v="${G.total}"></div><span class="sub">Bill total, ${B.currency}</span>${rcConv(G.total)}
     <dl>${rows.map(r=>`<div><dt>${esc(r[0])}</dt><dd>${fmt(r[1])}</dd></div>`).join('')}</dl>
-    ${R.un.length?`<div class="warn">${fmt(R.unSum)} of items aren't assigned yet (${esc(R.un.map(u=>u.name).join(', '))}), so shares add up to ${fmt(R.total)}. <button type="button" class="link" data-go="2">Assign them</button></div>`:''}`;
+    ${R.un.length&&B.split==='even'?`<div class="warn">Nobody is in the equal split yet. <button type="button" class="link" data-go="2">Choose who's in</button></div>`:''}${R.un.length&&B.split!=='even'?`<div class="warn">${fmt(R.unSum)} of items aren't assigned yet (${esc(R.un.map(u=>u.name).join(', '))}), so shares add up to ${fmt(R.total)}. <button type="button" class="link" data-go="2">Assign them</button></div>`:''}`;
 }
 function renderPay(){
   const s=sym(),sw=(s.length+1)+'ch';
@@ -1584,7 +1656,7 @@ async function copySummary(){
 function b64e(str){const by=new TextEncoder().encode(str);let s='';for(let i=0;i<by.length;i+=0x8000)s+=String.fromCharCode.apply(null,by.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s);return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))}
 function encodeTrip(t){return b64e(JSON.stringify({v:2,n:t.name,s:tripSettle(t),r:t.rates,fee:t.fee,p:t.people.map(p=>[p.id,p.name,p.h]),
-  b:t.bills.map(b=>({k:b.kind==='quick'?1:0,n:b.name,c:b.currency,d:b.created,p:b.people.map(p=>p.id),i:b.items.map(it=>[it.name,it.price,it.shares]),s:[b.svc,b.tax,b.tip,b.compound?1:0,b.disc,b.discType],y:[b.payer,b.multi?1:0,b.paid]}))}))}
+  b:t.bills.map(b=>({k:b.kind==='quick'?1:0,n:b.name,c:b.currency,d:b.created,p:b.people.map(p=>p.id),i:b.items.map(it=>[it.name,it.price,it.shares]),s:[b.svc,b.tax,b.tip,b.compound?1:0,b.disc,b.discType],y:[b.payer,b.multi?1:0,b.paid],e:b.split==='even'?[1,b.even||{}]:undefined}))}))}
 function decodeBillObj(o){
   const s=o.s||[],y=o.y||[],f=o.f||[];
   const b=norm({name:o.n||'Shared bill',currency:o.c,people:(o.p||[]).map(x=>({id:String(x[0]),name:String(x[1]||'?'),h:+x[2]||200})),items:(o.i||[]).map(x=>({id:nid(),name:x[0],price:x[1],shares:x[2]})),
@@ -1596,7 +1668,7 @@ function decodeTrip(str){
   if(o.v===1)return billToTrip(decodeBillObj(o));
   const people=(Array.isArray(o.p)?o.p:[]).map(x=>({id:String(x[0]),name:String(x[1]||'?'),h:+x[2]||200})),pm={};people.forEach(p=>pm[p.id]=p);
   const bills=(Array.isArray(o.b)?o.b:[]).map(x=>{x=x||{};const s=x.s||[],y=x.y||[];return {kind:x.k?'quick':'receipt',name:x.n,currency:x.c,created:+x.d||Date.now(),updated:Date.now(),people:(x.p||[]).map(id=>pm[String(id)]).filter(Boolean),
-    items:(x.i||[]).map(i=>({id:nid(),name:(i||[])[0],price:(i||[])[1],shares:(i||[])[2]})),svc:s[0],tax:s[1],tip:s[2],compound:!!s[3],disc:s[4],discType:s[5],payer:y[0],multi:!!y[1],paid:y[2]}});
+    items:(x.i||[]).map(i=>({id:nid(),name:(i||[])[0],price:(i||[])[1],shares:(i||[])[2]})),svc:s[0],tax:s[1],tip:s[2],compound:!!s[3],disc:s[4],discType:s[5],payer:y[0],multi:!!y[1],paid:y[2],split:x.e&&x.e[0]?'even':'',even:x.e&&x.e[1]}});
   const t=normTrip({name:o.n||'Shared trip',settle:o.s,rates:o.r,fee:o.fee,people,bills});t.id=nid();return t;
 }
 function importHash(){
@@ -1637,11 +1709,33 @@ function skewOf(img){
   for(let d=-6;d<=6;d+=0.5){const a=d*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a),bins=new Float64Array(n);for(let j=0;j<pts.length;j+=2){const yy=Math.round(pts[j+1]*cs-pts[j]*sn+n/2);bins[yy]++}let sc=0;for(let j=0;j<n;j++)sc+=bins[j]*bins[j];if(sc>bs*1.002){bs=sc;best=a}}
   return Math.abs(best)<0.6*Math.PI/180?0:best;
 }
-function prepBlob(file,flat){
+// paint black areas that touch the photo's edge white: they are table or background, not text
+function clearBorder(px,W,H){
+  const seen=new Uint8Array(W*H),st=[];
+  const push=i=>{if(!seen[i]&&px[i*4]===0){seen[i]=1;st.push(i)}};
+  for(let x=0;x<W;x++){push(x);push((H-1)*W+x)}
+  for(let y=0;y<H;y++){push(y*W);push(y*W+W-1)}
+  while(st.length){const i=st.pop(),x=i%W;px[i*4]=px[i*4+1]=px[i*4+2]=255;if(x>0)push(i-1);if(x<W-1)push(i+1);if(i>=W)push(i-W);if(i<W*(H-1))push(i+W)}
+}
+function inkBox(px,W,H){
+  const rows=new Uint32Array(H),cols=new Uint32Array(W);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(px[(y*W+x)*4]===0){rows[y]++;cols[x]++}
+  const tr=Math.max(2,W*.002),tc=Math.max(2,H*.002);let y0=0,y1=H-1,x0=0,x1=W-1;
+  while(y0<H&&rows[y0]<tr)y0++;while(y1>y0&&rows[y1]<tr)y1--;while(x0<W&&cols[x0]<tc)x0++;while(x1>x0&&cols[x1]<tc)x1--;
+  const mx=Math.round(W*.03),my=Math.round(H*.02);x0=Math.max(0,x0-mx);y0=Math.max(0,y0-my);x1=Math.min(W-1,x1+mx);y1=Math.min(H-1,y1+my);
+  return (x1-x0)*(y1-y0)<W*H*.08?{x:0,y:0,w:W,h:H}:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+}
+// opt: true or {flat} keeps the photo unrotated, {gray} returns the cleaned-up crop without turning it black and white
+function prepBlob(file,opt){
+  opt=opt===true?{flat:true}:(opt||{});
   return new Promise((res,rej)=>{
     const url=URL.createObjectURL(file),img=new Image();
-    img.onload=()=>{const k=Math.min(2,2200/Math.max(img.width,img.height)),W0=Math.round(img.width*k),H0=Math.round(img.height*k),a=flat?0:skewOf(img);URL.revokeObjectURL(url);
-      const cs=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),W=Math.round(W0*cs+H0*sn),H=Math.round(W0*sn+H0*cs),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';x.translate(W/2,H/2);x.rotate(-a);x.drawImage(img,-W0/2,-H0/2,W0,H0);x.setTransform(1,0,0,1,0,0);const id=x.getImageData(0,0,W,H);binarize(id.data,W,H);x.putImageData(id,0,0);c.toBlob(b=>{if(!b)return rej(new Error('That photo could not be prepared.'));b.tilt=a;res(b)},'image/png')};
+    img.onload=()=>{const k=Math.min(2,2200/Math.max(img.width,img.height)),W0=Math.round(img.width*k),H0=Math.round(img.height*k),a=opt.flat?0:skewOf(img);URL.revokeObjectURL(url);
+      const cs=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),W=Math.round(W0*cs+H0*sn),H=Math.round(W0*sn+H0*cs),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';x.translate(W/2,H/2);x.rotate(-a);x.drawImage(img,-W0/2,-H0/2,W0,H0);x.setTransform(1,0,0,1,0,0);
+      const id=x.getImageData(0,0,W,H),orig=opt.gray?new Uint8ClampedArray(id.data):null;binarize(id.data,W,H);clearBorder(id.data,W,H);const bx=inkBox(id.data,W,H);
+      if(orig)id.data.set(orig);
+      const o=document.createElement('canvas');o.width=bx.w;o.height=bx.h;o.getContext('2d').putImageData(id,-bx.x,-bx.y,bx.x,bx.y,bx.w,bx.h);
+      o.toBlob(b=>{if(!b)return rej(new Error('That photo could not be prepared.'));b.tilt=a;res(b)},opt.gray?'image/jpeg':'image/png',.92)};
     img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('That file could not be opened as an image.'))};
     img.src=url;
   });
@@ -1653,13 +1747,17 @@ Rules:
 - One entry per ordered line. If a line has a quantity, keep one entry, put the quantity in the name like "2x Tiger beer", and use the line total as price.
 - Do NOT include subtotal, total, service charge, GST, VAT, tax, tip, rounding, cash, card or change lines as items.
 - Discount or promotion lines: include them with a negative price.
-- service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. service_amount and tax_amount: the amounts printed for service charge and for tax (GST, VAT, PB1, PPN, Pajak), or null. subtotal and total: as printed, or null.
-- tax_inclusive: true only if the receipt says prices already include tax, for example "incl. GST", "GST included" or "termasuk pajak". Otherwise false.
+- service_pct and tax_pct: the percentages printed on the receipt, or null if none are shown. service_amount and tax_amount: the amounts printed for service charge and for tax (GST, VAT, PB1, PPN, Pajak, SST, Service Tax in Malaysia, sales tax, HST, 消費税, 부가세, 增值税, ภาษี, Thuế, MwSt, TVA, IVA), or null. In Malaysia "Service Tax" or SST is a tax, not a service charge. A gratuity that is added to the bill counts as service. Suggested tip amounts printed for information are not charges. subtotal and total: as printed, or null.
+- tax_inclusive: true if the prices already include tax, for example "incl. GST", "GST included", "termasuk pajak", "inkl. MwSt", 税込 or 内税 (Japan), "부가세 포함" or a Korean receipt where the VAT line is part of the item prices. 外税 means tax is added on top, so false. Otherwise false.
 - If service and tax are printed as one line, for example "Tax & Service", put that amount in tax_amount, leave service_amount null and set charges_combined to true.
 - total is the final amount to pay, for example "Grand Total" or "Sum Total". If a line called "Total" comes before the charges and a larger total follows, the first one is the subtotal.
 - Prices are plain numbers without currency symbols or thousands separators.
-- Indonesian receipts use dots for thousands (45.000 means 45000) and often show tax as PB1 or Pajak and service charge as Service or Layanan.
+- Read numbers the local way: Indonesia, Vietnam and much of Europe use dots for thousands (45.000 means 45000), and Europe uses a comma for decimals (12,50 means 12.5). Indonesian receipts often show tax as PB1 or Pajak and service charge as Service or Layanan.
+- Keep item names as printed. If a name is not in Latin letters, add a short English meaning in brackets when you are sure, like "生ビール (draft beer)".
 - If the image is not a receipt, return {"items":[]}.`;
+// item names in these currencies are often not in Latin script, so the reader loads that language too
+const OCR_LANG={JPY:'jpn',KRW:'kor',CNY:'chi_sim',TWD:'chi_tra',HKD:'chi_tra',MOP:'chi_tra',THB:'tha',VND:'vie'};
+const OCR_NAME={JPY:'Japanese',KRW:'Korean',CNY:'Chinese',TWD:'Chinese',HKD:'Chinese',MOP:'Chinese',THB:'Thai',VND:'Vietnamese'};
 let scanJob=null,scanData=null,stageT=null;
 function scanView(html,err){const a=$('#scanArea');a.hidden=false;a.classList.toggle('warn',!!err);a.innerHTML=html;a.classList.remove('enter');void a.offsetWidth;a.classList.add('enter')}
 function scanClose(){const a=$('#scanArea');clearInterval(stageT);scanData=null;if(a.hidden)return;leave(a,()=>{a.hidden=true;a.classList.remove('leaving','warn');a.style.maxHeight='';a.innerHTML=''})}
@@ -1678,18 +1776,20 @@ async function scan(file){
       const r=await s(PROMPT,{images:[blob],signal:job.ctl.signal});
       res=parseJSON(r.text||'');{const c=typeof res.currency==='string'&&/^[A-Z]{3}$/i.test(res.currency)?res.currency.toUpperCase():B.currency;res=finishCharges(res,decimals(c))}
     }else{
-      const blob=await prepBlob(file),d=decimals(B.currency);
+      const blob=await prepBlob(file),cur=B.currency,d=decimals(cur),lang=OCR_LANG[cur]?'eng+'+OCR_LANG[cur]:'eng';
+      if(lang!=='eng'){const el=$('#scanStage');if(el){el.dataset.pct=1;el.textContent=`Loading the ${OCR_NAME[cur]} reader (first time only)`}}
       await loadTess();if(job.cancel)return;
-      const w=await window.Tesseract.createWorker('eng',1,{logger:m=>{const el=$('#scanStage');if(el&&m.status==='recognizing text'){el.dataset.pct=1;el.textContent=`Reading text, ${Math.round(m.progress*100)}%`}}});
+      const w=await window.Tesseract.createWorker(lang,1,{logger:m=>{const el=$('#scanStage');if(el&&m.status==='recognizing text'){el.dataset.pct=1;el.textContent=`Reading text, ${Math.round(m.progress*100)}%`}}});
       job.worker=w;if(job.cancel){w.terminate();return}
       if(w.setParameters)await w.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
       const outA=await w.recognize(blob);if(job.cancel){w.terminate();return}
-      res=parseReceiptText(outA.data.text,d);
+      res=parseReceiptText(outA.data.text,d,cur);
       if(scanFit(res,d)!==0){/* filled-in or mismatched prices get a second read */
         const el=$('#scanStage');if(el){el.dataset.pct=1;el.textContent='Taking a second look'}
         const plain=await shrink(file,2000);const outB=await w.recognize(plain);if(job.cancel){w.terminate();return}
-        res=mergeScans(res,parseReceiptText(outB.data.text,d),d);
-        if(scanFit(res,d)!==0){let third=plain;if(blob.tilt)third=await prepBlob(file,true);else if(w.setParameters)await w.setParameters({tessedit_pageseg_mode:'6'});const outC=await w.recognize(third);if(job.cancel){w.terminate();return}res=mergeScans(res,parseReceiptText(outC.data.text,d),d)}
+        res=mergeScans(res,parseReceiptText(outB.data.text,d,cur),d);
+        if(scanFit(res,d)!==0){let third=plain;if(blob.tilt)third=await prepBlob(file,true);else if(w.setParameters)await w.setParameters({tessedit_pageseg_mode:'6'});const outC=await w.recognize(third);if(job.cancel){w.terminate();return}res=mergeScans(res,parseReceiptText(outC.data.text,d,cur),d)}
+        if(scanFit(res,d)!==0){const g=await prepBlob(file,{gray:true});if(w.setParameters)await w.setParameters({tessedit_pageseg_mode:'4'});const outD=await w.recognize(g);if(job.cancel){w.terminate();return}res=mergeScans(res,parseReceiptText(outD.data.text,d,cur),d)}
       }
       w.terminate();job.worker=null;res.local=true;
     }
@@ -1833,10 +1933,10 @@ function applyCurrency(c){B.currency=c;prefs().currency=c;ensureRate(T,c);syncAl
 function setCurrency(c){
   if(!c||c===B.currency)return;
   const snap=snapshot();applyCurrency(c);
-  const ch=prefs().charges[c]||defaultCharges(c),changed=String(ch.svc)!==String(B.svc)||String(ch.tax)!==String(B.tax)||!!ch.compound!==!!B.compound;
-  B.svc=String(ch.svc);B.tax=String(ch.tax);B.compound=!!ch.compound;
+  const ch=prefs().charges[c]||defaultCharges(c),tip=ch.tip==null?'':String(ch.tip),changed=String(ch.svc)!==String(B.svc)||String(ch.tax)!==String(B.tax)||!!ch.compound!==!!B.compound||pct(tip)!==pct(B.tip);
+  B.svc=String(ch.svc);B.tax=String(ch.tax);B.compound=!!ch.compound;B.tip=tip;
   save();refresh(false);autoRate();
-  toast(changed?`Switched to ${c}, with service ${pct(B.svc)}% and tax ${pct(B.tax)}%`:`Switched to ${c}`,()=>restore(snap));
+  toast(changed?`Switched to ${c}, with service ${pct(B.svc)}%, tax ${pct(B.tax)}%${pct(B.tip)?` and tip ${pct(B.tip)}%`:''}`:`Switched to ${c}`,()=>restore(snap));
 }
 function setFxTo(v){
   if(!v)return;T.settle=v;prefs().home=v;
@@ -1867,7 +1967,7 @@ $('#fxTo').addEventListener('change',e=>setFxTo(e.target.value));
 $('#presets').addEventListener('click',e=>{
   const b=e.target.closest('[data-pi]');if(!b)return;
   const p=presetsFor(B.currency)[+b.dataset.pi];if(!p)return;
-  B.svc=p[1];B.tax=p[2];if(+p[1]&&+p[2])B.compound=p[3];if(!+p[1]&&!+p[2])B.tip='0';
+  B.svc=p[1];B.tax=p[2];if(+p[1]&&+p[2])B.compound=p[3];if(p[4]!=null)B.tip=p[4];else if(!+p[1]&&!+p[2])B.tip='0';
   rememberCharges();save();renderCharges();refresh(true);
 });
 function tidyMoney(el,setv){const m=toMinor(el.value,decimals(B.currency));if(!m)return;const v=fmtInput(m);if(v!==el.value){el.value=v;setv(v);save()}}
@@ -1906,6 +2006,18 @@ $('#picker').addEventListener('click',e=>{
   const nb=$('#picker .pk[aria-pressed="true"]');if(nb){if(e.detail===0)nb.focus();nb.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest',inline:'nearest'})}
 });
 $('#assignMain').addEventListener('click',e=>{
+  const md=e.target.closest('[data-mode]');
+  if(md){const v=md.dataset.mode==='even'?'even':'';if((B.split||'')!==v){B.split=v;save();refresh(false)}const nb=$(`#modeSeg [data-mode="${md.dataset.mode}"]`);if(nb&&e.detail===0)nb.focus();return}
+  const es=e.target.closest('[data-ei],[data-ed],[data-eall]');
+  if(es){
+    B.even=B.even||{};
+    if(es.dataset.eall!=null)B.even={};
+    else{const id=es.dataset.ei||es.dataset.ed,cur=B.even[id]==null?1:B.even[id],v=Math.max(0,Math.min(99,cur+(es.dataset.ei?1:-1)));if(v===1)delete B.even[id];else B.even[id]=v}
+    save();refresh(false);
+    const k=es.dataset.ei?'ei':es.dataset.ed?'ed':'',id=es.dataset.ei||es.dataset.ed;
+    if(k&&e.detail===0){const nb=$(`#evenBox [data-${k}="${CSS.escape(id)}"]`);if(nb&&!nb.disabled)nb.focus();else{const o=$(`#evenBox [data-ei="${CSS.escape(id)}"]`);o&&o.focus()}}
+    return;
+  }
   if(e.target.closest('[data-bulk]')){
     const R=compute(B),ids=new Set(R.un.map(u=>u.id)),snap=snapshot();
     B.items.forEach(it=>{if(ids.has(it.id)){it.shares={};B.people.forEach(p=>it.shares[p.id]=1)}});
